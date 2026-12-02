@@ -49,6 +49,7 @@ public class CasinoZombie : MonoBehaviour
     [Tooltip("Seconds without moving before the zombie is spawned again somewhere else. 0 = never.")]
     public float stuckSeconds = 30f;
 
+    Animator anim;
     NavMeshAgent agent;
     float groundOffset;                 // how far the pivot sits above the floor
     float nextRepath, nextTear, nextThrow, stuckSince, climbT, nextAttack, attackDelay = 1f, anchorTime, lastProgress;
@@ -87,6 +88,7 @@ public class CasinoZombie : MonoBehaviour
     void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
+        GetComponentInChildren<Animator>(true);
         groundOffset = agent.baseOffset * transform.lossyScale.y;
         int clip = LayerMask.NameToLayer("PlayerClip");
         if (clip >= 0) sightMask &= ~(1 << clip);                  // the invisible player blockers don't block a zombie's view
@@ -101,6 +103,24 @@ public class CasinoZombie : MonoBehaviour
     }
 
     void OnApplicationQuit() { quitting = true; }
+
+    [Tooltip("How long the dead zombie stays before it is removed (the length of the death animation).")]
+    public float deathSeconds = 3f;
+
+    /// Called when the zombie's health runs out. Plays the death animation, then removes it.
+    public bool Die()
+    {
+        if (anim == null) return false;
+        if (barrier != null) { barrier.Leave(this); barrier = null; }
+        if (ZombieDirector.Instance != null) ZombieDirector.Instance.NotifyGone(this);   // points and round count now
+        removedQuietly = true;                                                         // so OnDestroy doesn't pay twice
+        anim.SetTrigger("Die");
+        if (agent.enabled) agent.enabled = false;
+        foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;
+        enabled = false;
+        Destroy(gameObject, deathSeconds);
+        return true;
+    }
 
     void OnDestroy()
     {
@@ -119,6 +139,12 @@ public class CasinoZombie : MonoBehaviour
             default: Chasing(); break;
         }
         WatchForStuck();
+        if (anim != null)
+        {
+            anim.SetFloat("Speed", agent.enabled ? agent.velocity.magnitude : 0f);
+            anim.SetBool("Tearing", state == State.Tearing);
+            anim.SetBool("Climbing", state == State.Climbing);
+        }
     }
 
     // Standing still is fine at the boards, while climbing and while attacking. Anywhere else, 30 seconds
@@ -210,7 +236,7 @@ public class CasinoZombie : MonoBehaviour
             if (dist <= throwRange && CanSee(target))
             {
                 Stop(); Face(target.position); engaged = true;
-                if (Time.time >= nextThrow) { Throw(playerSpeed * 2f); nextThrow = Time.time + throwCooldown; }
+                if (Time.time >= nextThrow) { if (anim != null) anim.SetTrigger("Throw"); Throw(playerSpeed * 2f); nextThrow = Time.time + throwCooldown; }
                 return;
             }
         }
@@ -229,6 +255,7 @@ public class CasinoZombie : MonoBehaviour
             if (Time.time >= nextAttack && player != null && player.CanBeHit)
             {
                 player.TakeDamage(attackDamage);
+                if (anim != null) anim.SetTrigger("Attack");
                 nextAttack = Time.time + attackDelay;
             }
             return;

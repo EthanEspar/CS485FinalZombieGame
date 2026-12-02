@@ -16,6 +16,12 @@ public class ZombieDirector : MonoBehaviour
 
     [Header("Zombies")]
     public Transform player;
+    [Header("Zombie prefabs (leave empty to use the capsule stand-in)")]
+    public GameObject walkerPrefab;
+    public GameObject sprinterPrefab;
+    public GameObject throwerPrefab;
+    [Tooltip("Scales the zombie prefabs (on top of Zombie Size). Lower it if the models are too big.")]
+    public float prefabScale = 0.5f;
     public float playerSpeed = 4.5f;
     [Range(0.4f, 1.5f)] public float zombieSpeed = 0.88f;
     [Range(0.5f, 1.5f)] public float zombieSize = 0.86f;
@@ -256,7 +262,10 @@ public class ZombieDirector : MonoBehaviour
     GameObject MakeZombie(CasinoZombie.Kind kind, Vector3 floorPoint)
     {
         float health = Mathf.Round(ZombieStandIn.BaseHealth(kind) * HealthMultiplier(Round));
-        var go = ZombieStandIn.Create(kind, floorPoint + Vector3.up * 1.3f * zombieSize, zombieSize, health);
+        GameObject prefab = kind == CasinoZombie.Kind.Thrower ? throwerPrefab : kind == CasinoZombie.Kind.Sprinter ? sprinterPrefab : walkerPrefab;
+        var go = prefab != null
+            ? ZombieStandIn.CreateFromPrefab(prefab, kind, floorPoint, zombieSize, health, prefabScale)
+            : ZombieStandIn.Create(kind, floorPoint + Vector3.up * 1.3f * zombieSize, zombieSize, health);
         var agent = go.GetComponent<NavMeshAgent>();
         if (agent != null) agent.Warp(floorPoint);
         return go;

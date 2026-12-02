@@ -430864,6 +430864,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ZombieDirector
   player: {fileID: 979450473}
+  walkerPrefab: {fileID: 2596977969163851551, guid: cec5684f1f207164885c8f2a3514d3c8, type: 3}
+  sprinterPrefab: {fileID: 3302140673592309833, guid: 0d442173a65c41a49a0f5b9f7e7904d7, type: 3}
+  throwerPrefab: {fileID: 2664045396277586562, guid: 6ec59369079e7384e864c6acfaa90b76, type: 3}
+  prefabScale: 0.15
   playerSpeed: 4.5
   zombieSpeed: 0.88
   zombieSize: 0.86

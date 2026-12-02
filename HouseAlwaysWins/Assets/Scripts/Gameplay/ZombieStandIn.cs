@@ -40,6 +40,38 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         return go;
     }
 
+    /// Spawns a real zombie model instead of the capsule. The prefab's pivot should be at its feet.
+    public static GameObject CreateFromPrefab(GameObject prefab, CasinoZombie.Kind kind, Vector3 floorPoint, float size, float health, float prefabScale = 1f)
+    {
+        var go = Object.Instantiate(prefab, floorPoint, Quaternion.identity);
+        go.name = $"{kind} ({health:0} HP)";
+        go.transform.localScale = Vector3.one * prefabScale * Mathf.Clamp(size, 0.4f, 2f);
+        foreach (var rb in go.GetComponentsInChildren<Rigidbody>()) { rb.isKinematic = true; rb.useGravity = false; }   // the NavMeshAgent moves it, physics must not
+        foreach (var a in go.GetComponentsInChildren<Animator>(true))
+        {
+            a.gameObject.SetActive(true);
+            a.enabled = true;
+            a.applyRootMotion = false;
+            a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        }
+        if (go.GetComponentInChildren<Collider>() == null)
+        {
+            var col = go.AddComponent<CapsuleCollider>();
+            col.center = Vector3.up; col.height = 2f; col.radius = 0.4f;
+        }
+        var agent = go.GetComponent<NavMeshAgent>();
+        if (agent == null)
+        {
+            agent = go.AddComponent<NavMeshAgent>();
+            agent.radius = 0.5f; agent.height = 2f; agent.baseOffset = 0f;
+            agent.speed = 3.5f; agent.acceleration = 8f; agent.angularSpeed = 120f;
+        }
+        var z = go.AddComponent<ZombieStandIn>();
+        z.displayName = kind.ToString(); z.maximumHealth = health; z.CurrentHealth = health;
+        z.Refresh();
+        return go;
+    }
+
     public static Color Tint(CasinoZombie.Kind kind) =>
         kind == CasinoZombie.Kind.Walker ? new Color(0.36f, 0.44f, 0.32f)
         : kind == CasinoZombie.Kind.Sprinter ? new Color(0.55f, 0.22f, 0.18f)
@@ -89,6 +121,7 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         if (CurrentHealth > 0f) return;
         var z = GetComponent<CasinoZombie>();
         if (z != null) z.killedByHeadshot = head;
+        if (z != null && z.Die()) return;
         Destroy(gameObject);
     }
 

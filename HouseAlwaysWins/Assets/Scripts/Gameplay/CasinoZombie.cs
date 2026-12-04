@@ -9,7 +9,10 @@ using UnityEngine.AI;
 //                  walkers move at half the player's speed, sprinters at 0.8x,
 //                  throwers close in to 8 m, stop and throw. Up close they hit, as in David's Zombies-game
 //                  (50 damage, then again every 0.5, 1 or 2 seconds depending on the zombie).
+//                  While the player is down with a Medic self-revive they back off instead (see BackOff).
 // Zombies from floor spawns (no barrier) go straight to Chasing.
+// The elevator car has no NavMesh (it moves), so when the player is in it the zombie walks to the doorway,
+// steps in on foot, and rides along if the car leaves. See "the elevator" below.
 // A zombie that hasn't moved for stuckSeconds (and isn't busy at the boards or attacking) is handed back to the
 // director, which spawns it again somewhere else, so one wedged zombie can't hold up the round.
 [RequireComponent(typeof(NavMeshAgent))]
@@ -30,6 +33,8 @@ public class CasinoZombie : MonoBehaviour
     [Header("Barrier")]
     public float tearInterval = 1.6f;
     public float climbSeconds = 1.3f;
+    [Tooltip("How long before a board comes off the pulling animation starts (the wrench is 0.45 s into Zombie_Tear).")]
+    public float tearLead = 0.45f;
 
     [Header("Thrower")]
     public float throwRange = 8f;
@@ -49,22 +54,60 @@ public class CasinoZombie : MonoBehaviour
     [Tooltip("Seconds without moving before the zombie is spawned again somewhere else. 0 = never.")]
     public float stuckSeconds = 30f;
 
-    Animator anim;
+    Animator anim;                      // the first one (null = no model, the capsule stand-in)
+    Animator[] anims;                   // every Animator in the model: the Skeleton Ghost prefabs have two, and only the one
+                                        // on "Joints" matches the clips, so all of them get the parameters
     NavMeshAgent agent;
     float groundOffset;                 // how far the pivot sits above the floor
     float nextRepath, nextTear, nextThrow, stuckSince, climbT, nextAttack, attackDelay = 1f, anchorTime, lastProgress;
     Vector3 anchor;
     bool engaged, wasInReach;
     Vector3 standAt, climbFrom, climbTo;
-    bool hasSlot, quitting;
+    bool hasSlot, quitting, tearCued;
     int sightMask = ~0;
 
     /// Set by ZombieDirector when it removes a zombie itself, so that doesn't count as a kill.
     [HideInInspector] public bool removedQuietly;
     /// When the director first noticed this zombie had no way to reach the player (0 = it can).
     [HideInInspector] public float lostSince;
+    /// When the director first noticed this zombie was several rooms behind the player (0 = it isn't).
+    [HideInInspector] public float farSince;
     /// Set by the zombie's health when the card that killed it hit the head.
     [HideInInspector] public bool killedByHeadshot;
+
+    // In the elevator the zombie isn't on the NavMesh. These are the steps of walking in and back out.
+    enum CarStep { None, In, Free, ToDoor, Out }
+    CarStep carStep;
+    float freeSpeed;                    // how fast it is walking while off the NavMesh (for the animator)
+    float sideAngle;                    // which way this one steps when two zombies end up on the same spot
+
+    /// True while the zombie is in the elevator car or stepping through its doorway.
+    public bool InElevator => carStep != CarStep.None;
+    /// The point on the floor under the zombie.
+    public Vector3 Feet => transform.position - Vector3.up * groundOffset;
+
+    Collider bodyCollider; bool lookedForBody;
+    /// Where aim assist aims: the upper chest.
+    public Vector3 AimPoint
+    {
+        get
+        {
+            if (!lookedForBody) { lookedForBody = true; bodyCollider = GetComponentInChildren<Collider>(); }
+            if (bodyCollider == null) return Feet + Vector3.up * 1.3f;
+            var b = bodyCollider.bounds;
+            return b.center + Vector3.up * (b.extents.y * 0.45f);
+        }
+    }
+    /// The body from the feet to the top of the head, and how wide it is (for aim assist).
+    public void Body(out float bottom, out float top, out float radius)
+    {
+        if (!lookedForBody) { lookedForBody = true; bodyCollider = GetComponentInChildren<Collider>(); }
+        if (bodyCollider == null) { bottom = Feet.y; top = bottom + 1.8f; radius = 0.35f; return; }
+        var b = bodyCollider.bounds;
+        bottom = b.min.y; top = b.max.y; radius = Mathf.Max(0.25f, Mathf.Min(b.extents.x, b.extents.z));
+    }
+    /// False once it is dying or being taken away.
+    public bool IsAlive => enabled && !removedQuietly;
 
     float MoveSpeed => playerSpeed * (kind == Kind.Walker ? 0.5f : 0.8f) * speedScale;
 
@@ -83,12 +126,14 @@ public class CasinoZombie : MonoBehaviour
         stuckSince = Time.time;
         anchor = transform.position; anchorTime = Time.time;
         if (attackDelays != null && attackDelays.Length > 0) attackDelay = attackDelays[Random.Range(0, attackDelays.Length)];
+        sideAngle = Random.value * 360f;
     }
 
     void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
-        GetComponentInChildren<Animator>(true);
+        anims = GetComponentsInChildren<Animator>(true);
+        anim = anims.Length > 0 ? anims[0] : null;
         groundOffset = agent.baseOffset * transform.lossyScale.y;
         int clip = LayerMask.NameToLayer("PlayerClip");
         if (clip >= 0) sightMask &= ~(1 << clip);                  // the invisible player blockers don't block a zombie's view
@@ -114,7 +159,7 @@ public class CasinoZombie : MonoBehaviour
         if (barrier != null) { barrier.Leave(this); barrier = null; }
         if (ZombieDirector.Instance != null) ZombieDirector.Instance.NotifyGone(this);   // points and round count now
         removedQuietly = true;                                                         // so OnDestroy doesn't pay twice
-        anim.SetTrigger("Die");
+        AnimTrigger("Die");
         if (agent.enabled) agent.enabled = false;
         foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;
         enabled = false;
@@ -130,7 +175,7 @@ public class CasinoZombie : MonoBehaviour
 
     void Update()
     {
-        engaged = false;
+        engaged = false; freeSpeed = 0f;
         switch (state)
         {
             case State.ToBarrier: ToBarrier(); break;
@@ -140,11 +185,13 @@ public class CasinoZombie : MonoBehaviour
         }
         WatchForStuck();
         if (anim != null)
-        {
-            anim.SetFloat("Speed", agent.enabled ? agent.velocity.magnitude : 0f);
-            anim.SetBool("Tearing", state == State.Tearing);
-            anim.SetBool("Climbing", state == State.Climbing);
-        }
+            foreach (var a in anims)
+            {
+                if (a == null) continue;
+                a.SetFloat("Speed", agent.enabled ? agent.velocity.magnitude : freeSpeed);
+                a.SetBool("Tearing", state == State.Tearing);
+                a.SetBool("Climbing", state == State.Climbing);
+            }
     }
 
     // Standing still is fine at the boards, while climbing and while attacking. Anywhere else, 30 seconds
@@ -177,7 +224,7 @@ public class CasinoZombie : MonoBehaviour
         if (hasSlot && there)
         {
             Stop();
-            state = State.Tearing; nextTear = Time.time + tearInterval * Random.Range(0.5f, 1f); lastProgress = Time.time;
+            state = State.Tearing; nextTear = Time.time + Mathf.Max(tearLead + 0.1f, tearInterval * Random.Range(0.5f, 1f)); lastProgress = Time.time; tearCued = false;
             return;
         }
         // Safety net: if something in the spawn room blocks the way for a long time, step straight to the boards.
@@ -193,8 +240,10 @@ public class CasinoZombie : MonoBehaviour
     {
         if (barrier == null) { state = State.Chasing; return; }
         Face(barrier.PlayerSidePoint);
+        // start the pull early, so the wrench in the animation lands as the board comes off
+        if (!tearCued && Time.time >= nextTear - tearLead && barrier.BoardsUp > 0) { tearCued = true; AnimTrigger("Tear"); }
         if (Time.time < nextTear) return;
-        nextTear = Time.time + tearInterval;
+        nextTear = Time.time + tearInterval; tearCued = false;
         if (barrier.TearBoard()) { lastProgress = Time.time; return; }
         // boards are off but the doorway never frees up: don't wait here forever
         if (stuckSeconds > 0f && Time.time - lastProgress >= stuckSeconds && ZombieDirector.Instance != null) { ZombieDirector.Instance.Respawn(this); return; }
@@ -214,9 +263,11 @@ public class CasinoZombie : MonoBehaviour
     {
         climbT += Time.deltaTime / Mathf.Max(0.2f, climbSeconds);
         float t = Mathf.Clamp01(climbT);
+        // The body only has to rise far enough for the tucked legs to clear the broken door, not the door's whole height.
         float sill = barrier != null ? barrier.sillHeight : 1.4f;
+        float share = ZombieDirector.Instance != null ? ZombieDirector.Instance.climbHeight : 0.5f;
         Vector3 p = Vector3.Lerp(climbFrom, climbTo, Mathf.SmoothStep(0f, 1f, t));
-        p.y += Mathf.Sin(t * Mathf.PI) * sill;                  // up and over the broken door
+        p.y += Mathf.Sin(t * Mathf.PI) * sill * share;         // up and over the broken door
         transform.position = p;
         Face(climbTo);
         if (t < 1f) return;
@@ -230,13 +281,19 @@ public class CasinoZombie : MonoBehaviour
     void Chasing()
     {
         if (target == null) return;
+        var lift = ElevatorController.Instance;
+        bool riding = lift != null && lift.ContainsPoint(target.position + Vector3.up * 0.9f);     // the player is in the elevator car
+        if (carStep != CarStep.None && !StayInCar(lift, riding)) return;
+        // the player is down with a self-revive (or has just got up): leave them alone and move off
+        var hp = PlayerHealth.Instance;
+        if (hp != null && hp.ZombiesBackOff) { BackOff(hp.zombieBackOff); wasInReach = false; return; }
         if (kind == Kind.Thrower)
         {
             float dist = Vector3.Distance(transform.position, target.position);
             if (dist <= throwRange && CanSee(target))
             {
                 Stop(); Face(target.position); engaged = true;
-                if (Time.time >= nextThrow) { if (anim != null) anim.SetTrigger("Throw"); Throw(playerSpeed * 2f); nextThrow = Time.time + throwCooldown; }
+                if (Time.time >= nextThrow) { AnimTrigger("Throw"); Throw(playerSpeed * 2f); nextThrow = Time.time + throwCooldown; }
                 return;
             }
         }
@@ -255,14 +312,157 @@ public class CasinoZombie : MonoBehaviour
             if (Time.time >= nextAttack && player != null && player.CanBeHit)
             {
                 player.TakeDamage(attackDamage);
-                if (anim != null) anim.SetTrigger("Attack");
+                AnimTrigger("Attack");
                 nextAttack = Time.time + attackDelay;
             }
             return;
         }
         wasInReach = false;
+        if (carStep != CarStep.None) { MoveInCar(lift, riding); return; }
+        if (riding && WalkToCar(lift)) return;
         MoveTo(target.position);
     }
+
+    // ------------------------------------------------------------------ backing off a downed player
+    // Walks away from the player until it is `keep` metres off, then stands and watches. Straight away if there is
+    // floor that way, otherwise off to a side; a zombie with nowhere to go (a corner, the elevator car) just stops.
+    static readonly float[] backOffAngles = { 0f, 50f, -50f, 100f, -100f };
+    void BackOff(float keep)
+    {
+        engaged = true;                                             // standing still here isn't being stuck
+        if (carStep != CarStep.None || !agent.enabled || !agent.isOnNavMesh) { Stop(); return; }
+        Vector3 away = transform.position - target.position; away.y = 0f;
+        float dist = away.magnitude;
+        if (dist >= keep) { Stop(); Face(target.position); return; }
+        if (Time.time < nextRepath) return;                         // already walking to the last spot picked
+        nextRepath = Time.time + 0.3f;
+        away = dist > 0.05f ? away / dist : Quaternion.Euler(0f, sideAngle, 0f) * Vector3.forward;
+        float best = dist; Vector3 goal = transform.position;
+        foreach (float angle in backOffAngles)
+        {
+            Vector3 p = transform.position + Quaternion.Euler(0f, angle, 0f) * away * 5f;
+            if (!NavMesh.SamplePosition(p, out var hit, 2.5f, NavMesh.AllAreas)) continue;
+            Vector3 d = hit.position - target.position; d.y = 0f;
+            if (d.magnitude <= best) continue;
+            best = d.magnitude; goal = hit.position;
+            if (best >= dist + 2.5f) break;                         // good enough: take it rather than look for better
+        }
+        if (best < dist + 0.5f) { Stop(); Face(target.position); return; }      // cornered
+        agent.isStopped = false; agent.speed = MoveSpeed;
+        agent.SetDestination(goal);
+    }
+
+    // ------------------------------------------------------------------ the elevator
+    // The player is in the car and this zombie is still on the NavMesh: go to the doorway, then step in.
+    // False = the elevator has no doorway set up, so chase the old way.
+    bool WalkToCar(ElevatorController lift)
+    {
+        if (!lift.DoorPoints(lift.HeadingTop, out var outside, out _)) return false;
+        Vector3 d = outside - transform.position; d.y = 0f;
+        bool atDoor = d.magnitude < 1.2f && Mathf.Abs(outside.y - Feet.y) < 1.2f;
+        if (!atDoor) { MoveTo(outside); return true; }
+        if (lift.IsBusy) { Stop(); Face(target.position); engaged = true; return true; }      // the doors are shut: wait for them
+        agent.enabled = false;                                                               // from here on it walks by itself
+        carStep = CarStep.In;
+        return true;
+    }
+
+    // Every frame a zombie is in the car: keep it standing on the car's floor (so it rides up and down with it).
+    // False = it was handed back to the director.
+    bool StayInCar(ElevatorController lift, bool riding)
+    {
+        if (lift == null) { LeaveCar(transform.position); return true; }
+        if (lift.IsMoving && !(riding && lift.ContainsPoint(Feet + Vector3.up * 0.9f)))
+        {
+            // the car left without the player, or this one was still in the doorway: it comes back from a barrier near the player
+            if (ZombieDirector.Instance != null) ZombieDirector.Instance.Respawn(this);
+            else Destroy(gameObject);
+            return false;
+        }
+        Vector3 p = transform.position; p.y = lift.FloorY + groundOffset;
+        transform.position = p;
+        return true;
+    }
+
+    void MoveInCar(ElevatorController lift, bool riding)
+    {
+        if (!lift.DoorPoints(lift.HeadingTop, out var outside, out var inside)) { LeaveCar(transform.position); return; }
+        bool inCar = lift.ContainsPoint(Feet + Vector3.up * 0.9f);
+        switch (carStep)
+        {
+            case CarStep.In:                                        // through the doorway
+                if (inCar) carStep = CarStep.Free;
+                else if (!riding) carStep = CarStep.Out;
+                else if (Walk(inside, 0f, null) < 0.3f) carStep = CarStep.Free;
+                break;
+            case CarStep.Free:                                      // in the car with the player
+                if (!riding) carStep = CarStep.ToDoor;
+                else Walk(target.position, 0.9f, lift);
+                break;
+            case CarStep.ToDoor:                                    // the player got out: back to the doorway...
+                if (riding) carStep = CarStep.Free;
+                else if (lift.IsBusy) engaged = true;               // the doors are shut: wait
+                else if (Walk(inside, 0f, null) < 0.3f) carStep = CarStep.Out;
+                break;
+            case CarStep.Out:                                       // ...and out onto the landing, back on the NavMesh
+                if (riding) carStep = CarStep.In;
+                else if (lift.IsBusy) engaged = true;
+                else if (Walk(outside, 0f, null) < 0.3f) LeaveCar(outside);
+                break;
+        }
+    }
+
+    void LeaveCar(Vector3 at)
+    {
+        carStep = CarStep.None; freeSpeed = 0f;
+        agent.enabled = true;
+        if (NavMesh.SamplePosition(at, out var hit, 2.5f, NavMesh.AllAreas)) agent.Warp(hit.position);
+        nextRepath = 0f;
+    }
+
+    // Walks straight at a point without the NavMesh, keeping a little apart from the other zombies doing the same.
+    // Returns how far away the point still is. stopAt = don't come closer than this; keepIn = stay inside the car's walls.
+    float Walk(Vector3 goal, float stopAt, ElevatorController keepIn)
+    {
+        Vector3 p = transform.position;
+        Vector3 to = new Vector3(goal.x - p.x, 0f, goal.z - p.z);
+        float dist = to.magnitude;
+        Vector3 step = dist > stopAt + 0.001f ? to / dist * Mathf.Min(dist - stopAt, MoveSpeed * Time.deltaTime) : Vector3.zero;
+
+        Vector3 push = Vector3.zero;
+        var director = ZombieDirector.Instance;
+        if (director != null)
+            foreach (var other in director.Zombies)
+            {
+                if (other == null || other == this || !other.InElevator) continue;
+                Vector3 away = p - other.transform.position; away.y = 0f;
+                float gap = away.magnitude;
+                if (gap >= 0.9f) continue;
+                if (gap < 0.01f) away = Quaternion.Euler(0f, sideAngle, 0f) * Vector3.forward;      // on the same spot: pick a side
+                push += away.normalized * (0.9f - gap);
+            }
+        p += step + push * (3f * Time.deltaTime);
+        if (keepIn != null) p = keepIn.ClampToCar(p, 0.35f);
+        freeSpeed = Time.deltaTime > 0f ? step.magnitude / Time.deltaTime : 0f;
+        transform.position = p;
+        Face(goal);
+        return dist;
+    }
+
+    void AnimTrigger(string trigger)
+    {
+        if (anims == null) return;
+        if (animParams == null)                                    // the triggers this model's Animator actually has
+        {
+            animParams = new System.Collections.Generic.HashSet<string>();
+            foreach (var a in anims)
+                if (a != null && a.runtimeAnimatorController != null)
+                    foreach (var p in a.parameters) animParams.Add(p.name);
+        }
+        if (!animParams.Contains(trigger)) return;
+        foreach (var a in anims) if (a != null) a.SetTrigger(trigger);
+    }
+    System.Collections.Generic.HashSet<string> animParams;
 
     bool CanSee(Transform t)
     {

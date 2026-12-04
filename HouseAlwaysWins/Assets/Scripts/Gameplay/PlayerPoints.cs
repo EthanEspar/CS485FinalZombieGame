@@ -14,6 +14,8 @@ public class PlayerPoints : MonoBehaviour
     public bool editorCheatKey = true;
 
     public int Points { get; private set; }
+    /// Every point earned this game, spent or not. This is the Score on the scoreboard (Scoreboard.cs).
+    public int TotalEarned { get; private set; }
     public event Action<int> Changed;
 
     GUIStyle style, gain;
@@ -22,13 +24,13 @@ public class PlayerPoints : MonoBehaviour
     void Awake()
     {
         Instance = this;
-        Points = startingPoints;
+        Points = startingPoints; TotalEarned = startingPoints;
     }
 
     public void Add(int amount, string note = null)
     {
         if (amount <= 0) return;
-        Points += amount;
+        Points += amount; TotalEarned += amount;
         lastGain = "+" + amount + (string.IsNullOrEmpty(note) ? "" : "  " + note); gainAt = Time.time;
         Changed?.Invoke(Points);
     }
@@ -40,6 +42,7 @@ public class PlayerPoints : MonoBehaviour
         if (amount < 0 || Points < amount) return false;
         Points -= amount;
         Changed?.Invoke(Points);
+        if (amount > 0) GameSfx.Play("Purchase", GameSfx.PurchaseVolume);       // the cha-ching: every purchase in the game goes through here
         return true;
     }
 

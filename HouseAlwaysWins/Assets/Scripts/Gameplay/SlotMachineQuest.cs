@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.Events;
 
 /* The broken slot machine in the middle of the game floor.
-   Collect every part (QuestPart), then hold E on the machine: a bar fills, the machine comes back to life
+   Collect every part (QuestPart), then hold F on the machine: a bar fills, the machine comes back to life
    and the Showroom door opens. The setup menu puts this on the machine and fills in the references. */
 public class SlotMachineQuest : MonoBehaviour, IHoldInteractable
 {
@@ -30,6 +30,8 @@ public class SlotMachineQuest : MonoBehaviour, IHoldInteractable
 
     int Total => parts != null ? parts.Length : 0;
     bool HasAll => _have.Count >= Total;
+    /// Has this part been picked up? The scoreboard asks (Scoreboard.cs).
+    public bool Has(QuestPart part) => part != null && _have.Contains(part);
 
     public void Collect(QuestPart part)
     {
@@ -42,7 +44,7 @@ public class SlotMachineQuest : MonoBehaviour, IHoldInteractable
     public string GetPrompt(PlayerInteractor who)
     {
         if (IsBuilt) return null;
-        if (HasAll) return "Hold E to rebuild the slot machine";
+        if (HasAll) return "Hold F to rebuild the slot machine";
         var missing = new List<string>();
         if (parts != null) foreach (var p in parts) if (p != null && !_have.Contains(p)) missing.Add(p.partName);
         return $"The slot machine is broken. Missing: {string.Join(", ", missing)} ({_have.Count}/{Total} parts)";
@@ -56,6 +58,7 @@ public class SlotMachineQuest : MonoBehaviour, IHoldInteractable
         IsBuilt = true;
         Show(true);
         if (rebuildSound != null) AudioSource.PlayClipAtPoint(rebuildSound, transform.position);
+        else GameSfx.Play("Purchase", GameSfx.PurchaseVolume);
         if (doorToOpen != null) doorToOpen.Open();
         if (!string.IsNullOrEmpty(doneMessage)) HudToast.Show(doneMessage, 5f);
         onRebuilt?.Invoke();

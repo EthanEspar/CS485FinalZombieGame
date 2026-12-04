@@ -10,7 +10,7 @@ A locked door has no price: something else opens it (the Showroom door opens whe
 public class BuyableDoor : MonoBehaviour, IInteractable
 {
     public int cost = 1250;
-    [Tooltip("Shown in the prompt: \"Press E to open the <doorName> door\".")]
+    [Tooltip("Shown in the prompt: \"Press F to open the <doorName> door\".")]
     public string doorName = "";
     [Tooltip("Everything that moves with the left leaf (the leaf and its brass).")]
     public Transform[] leftLeaf;
@@ -50,7 +50,7 @@ public class BuyableDoor : MonoBehaviour, IInteractable
         if (onlyFromBuySide && !OnBuySide(who)) return wrongSidePrompt;
         var pts = PlayerPoints.Instance;
         if (pts != null && !pts.CanAfford(cost)) return $"Not enough points to open the {Label} [Cost: {cost}]";
-        return $"Press E to open the {Label} [Cost: {cost}]";
+        return $"Press F to open the {Label} [Cost: {cost}]";
     }
 
     public bool CanInteract(PlayerInteractor who)
@@ -74,6 +74,7 @@ public class BuyableDoor : MonoBehaviour, IInteractable
     {
         if (IsOpen || opening) return;
         locked = false;
+        GameSfx.PlayAt("DoorOpen", transform.position);
         Vector3 away = transform.forward;
         if (opener != null && Vector3.Dot(opener.position - transform.position, transform.forward) > 0f) away = -away;
         StartCoroutine(Swing(away));

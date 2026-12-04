@@ -196,6 +196,7 @@ public static class HellSceneBuilder
             { "PerkBall_quickRev", (new Color(0.05f, 0.5f, 0.1f), 0f, 0.85f) },
             // blackjack tables + stools
             { "BJ_Body", (new Color(0.015f, 0.013f, 0.013f), 0.2f, 0.7f) },
+            { "Lever_Red", (new Color(0.7f, 0.03f, 0.025f), 0f, 0.85f) },     // the slot lever's ball
             { "BJ_Wood", (new Color(0.16f, 0.05f, 0.025f), 0f, 0.65f) },
             { "BJ_Rail", (new Color(0.02f, 0.018f, 0.017f), 0f, 0.45f) },
             { "BJ_Brass", (new Color(0.85f, 0.62f, 0.28f), 1f, 0.8f) },
@@ -265,6 +266,7 @@ public static class HellSceneBuilder
             { "Burner_Glow", (new Color(1f, 0.35f, 0.1f), 1.5f) },
             { "Bottle_Glow", (new Color(0.9f, 0.5f, 0.15f), 0.4f) },
             { "Spark_Glow", (new Color(1f, 0.7f, 0.3f), 2.6f) },
+            { "Fuse_Glow", (new Color(0.3f, 0.72f, 1f), 1.1f) },          // the quest fuse's glass: lit, just under the bloom threshold
             // the light strips on the perk machines: real light sources, so a little over the bloom threshold
             { "PerkLED_juggernog", (new Color(1f, 0.20f, 0.12f), 1.7f) },
             { "PerkLED_deepImpact", (new Color(0.25f, 0.62f, 1f), 1.7f) },
@@ -347,6 +349,7 @@ public static class HellSceneBuilder
         SetupAtmosphere(lava, glow.ToArray());
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
         AssetDatabase.SaveAssets();
+        MapChangeWatcher.MarkDone(MapChangeWatcher.BuilderKey);
         string warn = clipLayer < 0 ? "  (No 'PlayerClip' layer found - add it in Tags and Layers and run again.)" : "";
         if (lava == null) warn += "  (Lava textures in Assets/Art/Textures/Lava were not found.)";
         Debug.Log($"[HellSceneBuilder] {swaps.Count} textured materials built: {string.Join(", ", swaps.Keys)}");
@@ -426,6 +429,12 @@ public static class HellSceneBuilder
         }
         mat.SetTexture("_BaseMap", baseMap);
         mat.SetColor("_BaseColor", Color.white);
+        if (SlotScreenAnimator.IsScreen(mat) || prefix.StartsWith("SlotScreen_"))
+        {
+            // slot screens are 8-frame flipbooks: show the first frame (SlotScreenAnimator plays the rest in Play mode)
+            mat.SetTextureScale("_BaseMap", SlotScreenAnimator.FrameScale);
+            mat.SetTextureOffset("_BaseMap", SlotScreenAnimator.FrameOffset(0));
+        }
         if (nrm != null) { mat.SetTexture("_BumpMap", nrm); mat.SetFloat("_BumpScale", 1f); mat.EnableKeyword("_NORMALMAP"); }
         if (ms != null) { mat.SetTexture("_MetallicGlossMap", ms); mat.EnableKeyword("_METALLICSPECGLOSSMAP"); }
         mat.SetFloat("_Metallic", 0f);

@@ -3,10 +3,10 @@ using UnityEngine.InputSystem;
 
 // Put this on the player (next to FirstPersonController).
 // The player doesn't have to look at anything: every frame this finds the usable thing (IInteractable, on a collider
-// or one of its parents) that is right next to the player, shows its prompt, and calls Interact when E
-// (or gamepad Y/triangle) is pressed. If several are in reach, the closest wins, with a small bonus for the one in front.
+// or one of its parents) that is right next to the player, shows its prompt, and calls Interact when F
+// (or Square / X on a controller) is pressed. If several are in reach, the closest wins, with a small bonus for the one in front.
 // Nothing is picked through a wall.
-// For IHoldInteractable things, E has to stay held: a bar fills under the prompt and Interact is called when it is full.
+// For IHoldInteractable things, F has to stay held: a bar fills under the prompt and Interact is called when it is full.
 public class PlayerInteractor : MonoBehaviour
 {
     [Tooltip("Used for the 'in front of me' tie-break. Leave empty to use Camera.main.")]
@@ -44,10 +44,10 @@ public class PlayerInteractor : MonoBehaviour
     {
         if (PlayerHealth.Instance != null && !PlayerHealth.Instance.CanAct) { Current = null; ResetHold(); return; }
         Current = FindTarget();
-        bool down = (Keyboard.current != null && Keyboard.current.eKey.isPressed)
-                 || (Gamepad.current != null && Gamepad.current.buttonNorth.isPressed);
-        bool pressed = (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
-                    || (Gamepad.current != null && Gamepad.current.buttonNorth.wasPressedThisFrame);
+        if (GameSettings.MenuOpen) { ResetHold(); return; }      // paused in the settings menu
+        // the Use key is F unless the player changed it in the settings menu; on a controller it is Square
+        bool down = GameSettings.Held(GameAction.Interact);
+        bool pressed = GameSettings.Pressed(GameAction.Interact);
 
         if (Current == null || !Current.CanInteract(this)) { ResetHold(); return; }
 
@@ -60,7 +60,7 @@ public class PlayerInteractor : MonoBehaviour
             HoldProgress = Mathf.Clamp01(held / need);
             if (held >= need)
             {
-                held = 0f; HoldProgress = 0f;      // keeps going if E stays down and there is more to do (the next board)
+                held = 0f; HoldProgress = 0f;      // keeps going if F stays down and there is more to do (the next board)
                 Current.Interact(this);
             }
             return;
@@ -71,6 +71,13 @@ public class PlayerInteractor : MonoBehaviour
     }
 
     void ResetHold() { held = 0f; HoldProgress = 0f; holdTarget = null; }
+
+    // Hammering, for as long as a board is being nailed back onto a barrier. Asked for every frame; when the player lets go
+    // or walks away it simply stops being asked for and GameSfx fades it out.
+    void LateUpdate()
+    {
+        if (HoldProgress > 0f && holdTarget is ZombieBarrier) GameSfx.Loop("Hammer", true, 0.75f, 0.5f);
+    }
 
     // The player's body as a vertical segment (feet to head) and a radius.
     void Body(out Vector3 feet, out Vector3 head, out float radius)
@@ -145,7 +152,7 @@ public class PlayerInteractor : MonoBehaviour
     void OnGUI()
     {
         if (Current == null) return;
-        string text = Current.GetPrompt(this);
+        string text = GameSettings.PromptText(Current.GetPrompt(this));    // shows the player's own Use key
         if (string.IsNullOrEmpty(text)) return;
         if (style == null)
         {

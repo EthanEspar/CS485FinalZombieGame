@@ -33,7 +33,7 @@ public class BuyableDebris : MonoBehaviour, IInteractable
         if (IsCleared || clearing) return null;
         var pts = PlayerPoints.Instance;
         if (pts != null && !pts.CanAfford(cost)) return $"Not enough points to {label} [Cost: {cost}]";
-        return $"Press E to {label} [Cost: {cost}]";
+        return $"Press F to {label} [Cost: {cost}]";
     }
 
     public bool CanInteract(PlayerInteractor who) =>

@@ -351,7 +351,8 @@ public static class GameplaySetup
             Debug.LogWarning("[GameplaySetup] Couldn't add the Projectile / Interact layers (no free layer slots). Cards will be stopped by the invisible player blockers.");
 
         // ---------------------------------------------------------------- NavMesh housekeeping
-        foreach (var n in new[] { "G_Elevator_Car", "G_Elevator_Door_L", "G_Elevator_Door_R", "G_Elevator_BottomDoor_L", "G_Elevator_BottomDoor_R" }) { var t = T(n); if (t != null) ignore.Add(t); }
+        // (the theater screen and its frame hang over the stage: left out so the bake can never count them as a low ceiling)
+        foreach (var n in new[] { "G_Elevator_Car", "G_Elevator_Door_L", "G_Elevator_Door_R", "G_Elevator_BottomDoor_L", "G_Elevator_BottomDoor_R", "E_Theater_Screen", "E_Theater_ScreenFrame" }) { var t = T(n); if (t != null) ignore.Add(t); }
         int ignored = 0, unstatic = 0;
         foreach (var t in ignore.Distinct())
         {
@@ -390,6 +391,7 @@ public static class GameplaySetup
         else Debug.LogWarning("[GameplaySetup] No NavMesh Surface in the scene: add one (AI Navigation), untick PlayerClip in its layers, and bake. Zombies need it to walk.");
 
         EditorSceneManager.MarkSceneDirty(scene);
+        MapChangeWatcher.MarkDone(MapChangeWatcher.SetupKey);
         if (missing.Count > 0) Debug.LogWarning("[GameplaySetup] Not found, skipped: " + string.Join(", ", missing));
         Debug.Log("[GameplaySetup] Done:\n  " + string.Join("\n  ", log) + "\nSave the scene (Cmd+S). Left click throws a card. In Play mode (editor only): F1 gives 1000 points, F2 kills the nearest zombie.");
     }

@@ -4,7 +4,7 @@ using UnityEngine;
 
 /* A boarded-up doorway between a hidden zombie spawn room and the map (Zombies-style window).
    Zombies walk up to it on their side, pull the boards off one at a time, and only then climb through.
-   The player can hold E on it to nail boards back, one at a time, and earns a few points per board.
+   The player can hold F on it to nail boards back, one at a time, and earns a few points per board.
    The setup menu makes one of these per barrier and fills in every reference. */
 public class ZombieBarrier : MonoBehaviour, IHoldInteractable
 {
@@ -102,7 +102,7 @@ public class ZombieBarrier : MonoBehaviour, IHoldInteractable
     {
         if (BoardsUp >= BoardCount || BoardCount == 0) return null;
         if (_climber != null) return null;
-        return $"Hold E to repair the barrier ({BoardsUp}/{BoardCount} boards)";
+        return $"Hold F to repair the barrier ({BoardsUp}/{BoardCount} boards)";
     }
 
     public bool CanInteract(PlayerInteractor who)
@@ -120,12 +120,14 @@ public class ZombieBarrier : MonoBehaviour, IHoldInteractable
         pick.up = true;                          // counts as back up straight away, so zombies have to pull it again
         StartCoroutine(Fly(pick, true));
         if (repairSound != null) AudioSource.PlayClipAtPoint(repairSound, pick.pivot);
+        else GameSfx.Play("Repair", 0.8f);          // the last blow as the board goes home (the hammering before it is PlayerInteractor's)
 
         int round = ZombieDirector.Instance != null ? ZombieDirector.Instance.Round : 0;
         if (round != _paidRound) { _paidRound = round; _paidThisRound = 0; }
         if (PlayerPoints.Instance != null && _paidThisRound + pointsPerBoard <= maxRepairPointsPerRound)
         {
             PlayerPoints.Instance.Add(pointsPerBoard); _paidThisRound += pointsPerBoard;
+            GameSfx.Play("Purchase", GameSfx.PurchaseVolume, 0.18f);      // the points: a cha-ching just after the blow
         }
     }
 

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// A slot machine part lying around the map (the lever, the reels, the fuse). Look at it and press E to pick it up.
+// A slot machine part lying around the map (the lever, the reels, the fuse). Look at it and press F to pick it up.
 // It reports to the SlotMachineQuest, which needs every part before the machine can be rebuilt.
 public class QuestPart : MonoBehaviour, IInteractable
 {
@@ -33,7 +33,7 @@ public class QuestPart : MonoBehaviour, IInteractable
         if (_light != null) _light.intensity = 0.55f + 0.35f * Mathf.Sin(Time.time * 2.2f);
     }
 
-    public string GetPrompt(PlayerInteractor who) => Collected ? null : $"Press E to pick up the {partName}";
+    public string GetPrompt(PlayerInteractor who) => Collected ? null : $"Press F to pick up the {partName}";
     public bool CanInteract(PlayerInteractor who) => !Collected;
 
     public void Interact(PlayerInteractor who)
@@ -41,6 +41,7 @@ public class QuestPart : MonoBehaviour, IInteractable
         if (Collected) return;
         Collected = true;
         if (pickupSound != null) AudioSource.PlayClipAtPoint(pickupSound, transform.position);
+        else GameSfx.Play("Pickup", GameSfx.PickupVolume);
         if (quest != null) quest.Collect(this);
         gameObject.SetActive(false);
     }

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-/* A perk machine: look at it and press E to buy its perk.
+/* A perk machine: look at it and press F to buy its perk.
    Medic: gives one self-revive, and the machine
    runs dry after a set number of buys. */
 public class PerkMachine : MonoBehaviour, IInteractable
@@ -25,7 +25,7 @@ public class PerkMachine : MonoBehaviour, IInteractable
         if (p == null) return null;
         if (Empty) return n + " is empty";
         if (AlreadyHas(p)) return perk == Perk.Medic ? "You already have a self-revive" : "You already have " + n;
-        return $"Press E for {n}: {PlayerPerks.Effect(perk)} [Cost: {cost}]";
+        return $"Press F for {n}: {PlayerPerks.Effect(perk)} [Cost: {cost}]";
     }
 
     public bool CanInteract(PlayerInteractor who)

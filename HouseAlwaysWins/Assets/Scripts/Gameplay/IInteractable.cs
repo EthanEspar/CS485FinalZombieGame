@@ -1,4 +1,4 @@
-// Anything the player can look at and press E on (buttons, buyable doors and debris, quest parts, ...).
+// Anything the player can look at and press F on (buttons, buyable doors and debris, quest parts, ...).
 public interface IInteractable
 {
     string GetPrompt(PlayerInteractor who);
@@ -6,7 +6,7 @@ public interface IInteractable
     void Interact(PlayerInteractor who);
 }
 
-// Things the player has to keep E held on (repairing a barrier, rebuilding the slot machine).
+// Things the player has to keep F held on (repairing a barrier, rebuilding the slot machine).
 public interface IHoldInteractable : IInteractable
 {
     float HoldSeconds { get; }

@@ -1,8 +1,8 @@
 using UnityEngine;
 using UnityEngine.AI;
 
-// The zombie's body and health. It matches the team's zombie prefabs (a capsule with an HP label:
-// Walker 30 HP, Sprinter 45, Thrower 60 in round 1) and stands in until there is a real zombie model.
+// The zombie's body and health: a capsule stand-in, or a real model (CreateFromPrefab), with the team's
+// health numbers (Walker 30 HP, Sprinter 45, Thrower 60 in round 1) and a health bar over its head.
 // It is an ICardDamageable, so the team's CardProjectile damages it exactly like the team's own ZombieHealth.
 // On top of that it works out where the card hit (head or body) and adds the Deep Impact perk's extra damage.
 public class ZombieStandIn : MonoBehaviour, ICardDamageable
@@ -14,7 +14,7 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
 
     public bool IsBoss => false;
     public float CurrentHealth { get; private set; }
-    TextMesh label;
+    Collider body;
 
     /// Round-1 health of each type, as in the team repo.
     public static float BaseHealth(CasinoZombie.Kind kind) =>
@@ -36,16 +36,26 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
 
         var z = go.AddComponent<ZombieStandIn>();
         z.displayName = n; z.maximumHealth = health; z.CurrentHealth = health;
-        z.Refresh();
         return go;
     }
 
     /// Spawns a real zombie model instead of the capsule. The prefab's pivot should be at its feet.
-    public static GameObject CreateFromPrefab(GameObject prefab, CasinoZombie.Kind kind, Vector3 floorPoint, float size, float health, float prefabScale = 1f)
+    /// height: how tall the zombie should stand, in metres. The model is measured and scaled to fit, whatever size it
+    /// was made at. 0 = don't measure, use prefabScale x size as the scale.
+    public static GameObject CreateFromPrefab(GameObject prefab, CasinoZombie.Kind kind, Vector3 floorPoint, float size, float health, float prefabScale = 1f, float height = 0f, float eyeGlow = 0f)
     {
-        var go = Object.Instantiate(prefab, floorPoint, Quaternion.identity);
-        go.name = $"{kind} ({health:0} HP)";
-        go.transform.localScale = Vector3.one * prefabScale * Mathf.Clamp(size, 0.4f, 2f);
+        // The zombie itself is an empty object that the NavMeshAgent moves and turns; the model hangs under it and keeps the
+        // turn its prefab was saved with. (The Skeleton Ghost prefabs are saved turned 180 degrees: spawned without that,
+        // the skeleton walks backwards.)
+        var go = new GameObject($"{kind} ({health:0} HP)");
+        go.transform.position = floorPoint;
+        var model = Object.Instantiate(prefab, floorPoint, prefab.transform.rotation, go.transform);
+        model.name = "Model";
+        model.transform.localScale = Vector3.one;
+        float modelHeight = MeasureHeight(model);                    // at scale 1
+        float scale = height > 0f && modelHeight > 0.001f ? height / modelHeight : prefabScale * Mathf.Clamp(size, 0.4f, 2f);
+        model.transform.localScale = Vector3.one * scale;
+        float tall = modelHeight > 0.001f ? modelHeight * scale : 1.8f;      // how tall it stands in the world
         foreach (var rb in go.GetComponentsInChildren<Rigidbody>()) { rb.isKinematic = true; rb.useGravity = false; }   // the NavMeshAgent moves it, physics must not
         foreach (var a in go.GetComponentsInChildren<Animator>(true))
         {
@@ -57,19 +67,72 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         if (go.GetComponentInChildren<Collider>() == null)
         {
             var col = go.AddComponent<CapsuleCollider>();
-            col.center = Vector3.up; col.height = 2f; col.radius = 0.4f;
+            col.center = Vector3.up * (tall * 0.5f); col.height = tall; col.radius = 0.35f;
         }
-        var agent = go.GetComponent<NavMeshAgent>();
-        if (agent == null)
-        {
-            agent = go.AddComponent<NavMeshAgent>();
-            agent.radius = 0.5f; agent.height = 2f; agent.baseOffset = 0f;
-            agent.speed = 3.5f; agent.acceleration = 8f; agent.angularSpeed = 120f;
-        }
+        if (eyeGlow > 0f) GlowEyes(model, kind, eyeGlow);
+        var agent = go.AddComponent<NavMeshAgent>();                 // person-sized, in metres (the zombie object itself isn't scaled)
+        agent.radius = 0.4f; agent.height = tall; agent.baseOffset = 0f;
+        agent.speed = 3.5f; agent.acceleration = 8f; agent.angularSpeed = 120f;
         var z = go.AddComponent<ZombieStandIn>();
         z.displayName = kind.ToString(); z.maximumHealth = health; z.CurrentHealth = health;
-        z.Refresh();
         return go;
+    }
+
+    // ------------------------------------------------------------------ glowing eyes
+    /// The eye colour of each type.
+    public static Color EyeColor(CasinoZombie.Kind kind) =>
+        kind == CasinoZombie.Kind.Walker ? new Color(1f, 0.6f, 0.1f)
+        : kind == CasinoZombie.Kind.Sprinter ? new Color(1f, 0.1f, 0.05f)
+        : new Color(0.2f, 0.6f, 1f);
+
+    static readonly System.Collections.Generic.Dictionary<(Material, CasinoZombie.Kind), Material> glowMats = new System.Collections.Generic.Dictionary<(Material, CasinoZombie.Kind), Material>();
+    static Texture2D eyeMask; static bool eyeMaskLooked;
+
+    // Lights the skull's eyeballs. Assets/Resources/ZombieEyeGlow.png is white where the Skeleton Ghost heads keep their
+    // eyes on the texture, and it becomes the head material's emission map, tinted per type. One glowing copy of each
+    // head material is made per type and shared by every zombie of that type, so it costs nothing per zombie.
+    static void GlowEyes(GameObject model, CasinoZombie.Kind kind, float strength)
+    {
+        if (!eyeMaskLooked) { eyeMaskLooked = true; eyeMask = Resources.Load<Texture2D>("ZombieEyeGlow"); }
+        if (eyeMask == null) return;
+        foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+        {
+            var mats = r.sharedMaterials; bool changed = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m == null || !m.name.StartsWith("Head")) continue;
+                if (!glowMats.TryGetValue((m, kind), out var glow) || glow == null)
+                {
+                    glow = new Material(m) { name = m.name + " (" + kind + " eyes)" };
+                    glow.SetTexture("_EmissionMap", eyeMask);
+                    glow.SetColor("_EmissionColor", EyeColor(kind) * strength);
+                    glow.EnableKeyword("_EMISSION");
+                    glow.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    glowMats[(m, kind)] = glow;
+                }
+                mats[i] = glow; changed = true;
+            }
+            if (changed) r.sharedMaterials = mats;
+        }
+    }
+
+    // How tall a freshly spawned model is, from its feet (the pivot) to the top of its collider, or of its meshes if it has none.
+    static float MeasureHeight(GameObject go)
+    {
+        float baseY = go.transform.position.y, top = float.MinValue;
+        foreach (var c in go.GetComponentsInChildren<Collider>())
+        {
+            if (c.isTrigger) continue;
+            float y;
+            if (c is CapsuleCollider cap) y = cap.transform.TransformPoint(cap.center).y + Mathf.Max(cap.height * 0.5f, cap.radius) * Mathf.Abs(cap.transform.lossyScale.y);
+            else if (c is BoxCollider box) y = box.transform.TransformPoint(box.center).y + box.size.y * 0.5f * Mathf.Abs(box.transform.lossyScale.y);
+            else continue;
+            top = Mathf.Max(top, y);
+        }
+        if (top == float.MinValue)
+            foreach (var r in go.GetComponentsInChildren<Renderer>()) top = Mathf.Max(top, r.bounds.max.y);
+        return top == float.MinValue ? 0f : top - baseY;
     }
 
     public static Color Tint(CasinoZombie.Kind kind) =>
@@ -77,22 +140,68 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         : kind == CasinoZombie.Kind.Sprinter ? new Color(0.55f, 0.22f, 0.18f)
         : new Color(0.38f, 0.33f, 0.52f);
 
-    void Awake()
+    void Awake() { CurrentHealth = maximumHealth; }
+
+    // ------------------------------------------------------------------ health bar
+    // A thin red bar over the zombie's head with its name above it. It shows for the zombie under the crosshair
+    // and for a few seconds on any zombie that was just hurt.
+    const float BarSeconds = 3f;            // how long the bar stays after a hit
+    const float BarRange = 45f;             // no bars beyond this many metres
+    static readonly Color BarRed = new Color(0.8f, 0.1f, 0.07f), BarBack = new Color(0f, 0f, 0f, 0.6f), BarLost = new Color(1f, 1f, 1f, 0.85f);
+    static GUIStyle nameStyle;
+    static int aimFrame = -1; static ZombieStandIn aimedAt;
+    float shownUntil, lostFrom, lostAt;     // lostFrom: the health share before the last hit (drawn white for a moment)
+
+    static ZombieStandIn AimedAt(Camera cam)
     {
-        CurrentHealth = maximumHealth;
-        var go = new GameObject("Health Label");
-        go.transform.SetParent(transform, false);
-        go.transform.localPosition = Vector3.up * 1.35f;
-        label = go.AddComponent<TextMesh>();
-        label.anchor = TextAnchor.MiddleCenter; label.alignment = TextAlignment.Center;
-        label.characterSize = 0.1f; label.fontSize = 60; label.color = new Color(0.9f, 0.85f, 0.8f);
-        Refresh();
+        if (aimFrame == Time.frameCount) return aimedAt;
+        aimFrame = Time.frameCount; aimedAt = null;
+        int mask = ~0;
+        foreach (var n in new[] { "PlayerClip", "Interact", "Projectile" }) { int l = LayerMask.NameToLayer(n); if (l >= 0) mask &= ~(1 << l); }
+        var ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        if (Physics.SphereCast(ray, 0.12f, out var hit, BarRange, mask, QueryTriggerInteraction.Ignore))
+            aimedAt = hit.collider.GetComponentInParent<ZombieStandIn>();
+        return aimedAt;
     }
 
-    void LateUpdate()
+    void OnGUI()
     {
+        if (Event.current.type != EventType.Repaint || CurrentHealth <= 0f || GameSettings.MenuOpen) return;
         var cam = Camera.main;
-        if (cam != null && label != null) label.transform.rotation = Quaternion.LookRotation(label.transform.position - cam.transform.position);
+        if (cam == null) return;
+        if (AimedAt(cam) == this) shownUntil = Mathf.Max(shownUntil, Time.time + 0.6f);
+        float left = shownUntil - Time.time;
+        if (left <= 0f) return;
+
+        if (body == null) body = GetComponentInChildren<Collider>();
+        Vector3 head = body != null ? new Vector3(body.bounds.center.x, body.bounds.max.y, body.bounds.center.z) : transform.position + Vector3.up * 1.8f;
+        Vector3 sp = cam.WorldToScreenPoint(head + Vector3.up * 0.22f);
+        if (sp.z <= 0.3f || sp.z > BarRange) return;
+
+        float k = Screen.height / 1080f, a = Mathf.Clamp01(left / 0.4f);
+        float w = 96f * k, h = Mathf.Max(3f, 5f * k);
+        float x = Mathf.Round(sp.x - w * 0.5f), y = Mathf.Round(Screen.height - sp.y - h);
+        float share = Mathf.Clamp01(CurrentHealth / Mathf.Max(0.01f, maximumHealth));
+        var old = GUI.color;
+        GUI.color = new Color(BarBack.r, BarBack.g, BarBack.b, BarBack.a * a);
+        GUI.DrawTexture(new Rect(x - 1f, y - 1f, w + 2f, h + 2f), Texture2D.whiteTexture);
+        float flash = 1f - Mathf.Clamp01((Time.time - lostAt) / 0.35f);                 // what the last hit took, fading out
+        if (flash > 0f && lostFrom > share)
+        {
+            GUI.color = new Color(BarLost.r, BarLost.g, BarLost.b, BarLost.a * a * flash);
+            GUI.DrawTexture(new Rect(x + w * share, y, w * (lostFrom - share), h), Texture2D.whiteTexture);
+        }
+        GUI.color = new Color(BarRed.r, BarRed.g, BarRed.b, a);
+        GUI.DrawTexture(new Rect(x, y, Mathf.Max(1f, w * share), h), Texture2D.whiteTexture);
+        GUI.color = old;
+
+        if (nameStyle == null)
+        {
+            nameStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.LowerLeft, fontStyle = FontStyle.Bold, wordWrap = false };
+            nameStyle.normal.textColor = Color.white;
+        }
+        nameStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(12f * k));
+        Hud.Shadowed(new Rect(x - 1f, y - 22f * k - 2f, w * 2f, 22f * k), displayName.ToUpperInvariant(), nameStyle, new Color(0.95f, 0.93f, 0.9f), a);
     }
 
     /// Called by the team's CardProjectile when a card hits (and by anything else that hurts zombies).
@@ -116,8 +225,9 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
 
     void Apply(float amount, bool head)
     {
+        lostFrom = Mathf.Clamp01(CurrentHealth / Mathf.Max(0.01f, maximumHealth)); lostAt = Time.time;
         CurrentHealth = Mathf.Max(0f, CurrentHealth - amount);
-        Refresh();
+        shownUntil = Time.time + BarSeconds;
         if (CurrentHealth > 0f) return;
         var z = GetComponent<CasinoZombie>();
         if (z != null) z.killedByHeadshot = head;
@@ -128,17 +238,17 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
     // Where along the zombie's height the card's flight line passes it: 0 = feet, 1 = top of the head.
     float HitHeight(ThrownCardTag card)
     {
-        float half = transform.lossyScale.y;                          // a Unity capsule is 2 units tall
+        // The body's real bottom and height, from its collider. That is right for the capsule (pivot in the middle)
+        // and for a zombie model (pivot at the feet, any scale).
+        float bottom, height;
+        if (body == null) body = GetComponentInChildren<Collider>();
+        if (body != null) { bottom = body.bounds.min.y; height = body.bounds.size.y; }
+        else { float half = transform.lossyScale.y; bottom = transform.position.y - half; height = 2f * half; }     // a Unity capsule is 2 units tall
         Vector3 p = card.transform.position, d = card.Direction;
         Vector3 to = transform.position - p;
         float flat = d.x * d.x + d.z * d.z;
         float t = flat > 1e-4f ? (to.x * d.x + to.z * d.z) / flat : 0f;   // where the line is closest to the zombie's centre line
         float y = p.y + d.y * t;
-        return Mathf.Clamp01((y - (transform.position.y - half)) / (2f * half));
-    }
-
-    void Refresh()
-    {
-        if (label != null) label.text = $"{displayName}\n{CurrentHealth:0.#} / {maximumHealth:0.#} HP";
+        return Mathf.Clamp01((y - bottom) / Mathf.Max(0.01f, height));
     }
 }

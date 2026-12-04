@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// A button the player presses (E) to use the elevator.
+// A button the player presses (F) to use the elevator.
 //  Inside       - the button in the car: sends the car to the other floor (down from the top, up from the bottom).
 //  CallTop      - the call button beside the top (showroom) doors.
 //  CallBottom   - the call button beside the bottom (theater foyer) doors.
@@ -21,9 +21,9 @@ public class ElevatorButton : MonoBehaviour, IInteractable
         if (elevator.IsBusy) return "Elevator is moving";
         switch (kind)
         {
-            case Kind.Inside: return elevator.IsAtTop ? "Press E to go down" : "Press E to go up";
-            case Kind.CallTop: return elevator.IsAtTop ? null : "Press E to call the elevator";
-            default: return elevator.IsAtTop ? "Press E to call the elevator" : null;
+            case Kind.Inside: return elevator.IsAtTop ? "Press F to go down" : "Press F to go up";
+            case Kind.CallTop: return elevator.IsAtTop ? null : "Press F to call the elevator";
+            default: return elevator.IsAtTop ? "Press F to call the elevator" : null;
         }
     }
 

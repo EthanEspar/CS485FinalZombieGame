@@ -75,12 +75,18 @@ public class PlayerPerks : MonoBehaviour
     public static Color Tint(Perk p) =>
         p == Perk.Jugger ? new Color(0.85f, 0.20f, 0.17f)
         : p == Perk.DeepImpact ? new Color(0.25f, 0.62f, 0.96f)
-        : p == Perk.DoubleTap ? new Color(0.90f, 0.86f, 0.74f)
+        : p == Perk.DoubleTap ? new Color(1f, 0.55f, 0.10f)
         : new Color(0.32f, 0.82f, 0.42f);
 
     // Owned perks as a row of icons above the health bar (Assets/Resources/PerkIcons/Perk_<Name>.png).
     // If an icon file is missing, that perk shows as a coloured tag with its name instead.
     void OnGUI()
+    {
+        var hudMatrix = Hud.Begin();          // the HUD's own size (see Hud)
+        try { DrawHud(); } finally { Hud.End(hudMatrix); }
+    }
+
+    void DrawHud()
     {
         if (owned.Count == 0) return;
         if (icons == null)
@@ -95,7 +101,7 @@ public class PlayerPerks : MonoBehaviour
             chip.normal.textColor = new Color(0.06f, 0.05f, 0.05f);
         }
         const float size = 44f;
-        float x = Hud.ColumnX, y = Screen.height - 148f;
+        float x = Hud.ColumnX, y = Hud.H - 148f;
         var old = GUI.color;
         foreach (Perk p in Enum.GetValues(typeof(Perk)))
         {

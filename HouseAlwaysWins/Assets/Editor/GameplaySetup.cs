@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 // Wires the whole gameplay layer into the open Casino scene, by object name. Safe to run again after every re-import:
 // it reuses what it made last time (everything lives under one object called GEN_Gameplay) and keeps prices you changed.
 //   - the elevator, its buttons and its debris (runs Set Up Elevator And Debris first)
-//   - a ZombieBarrier on each of the 17 boarded doorways, with its boards, its hidden spawn point and a repair trigger
+//   - a ZombieBarrier on each boarded doorway (17 rooms, plus the two in the elevator shaft), with its boards, its hidden spawn point and a repair trigger
 //   - a BuyableDoor on every double door: Bar and Card Room 1000, the rest 1250, Staff Stairs one-way,
 //     the Showroom door locked until the slot machine is rebuilt
 //   - the stair debris at the entrance: 750
@@ -107,6 +107,7 @@ public static class GameplaySetup
             go.transform.SetPositionAndRotation(fr.bounds.center, Quaternion.LookRotation(through));
             var b = Get<ZombieBarrier>(go);
             b.boards = boards; b.zombieSide = outside; b.playerSide = inside; b.spawnPoint = spawn;
+            b.elevatorStop = room == "ElevatorTop" ? ZombieBarrier.ElevatorStop.Top : room == "ElevatorBottom" ? ZombieBarrier.ElevatorStop.Bottom : ZombieBarrier.ElevatorStop.None;
             var stub = T(pre + "BrokenDoor")?.GetComponent<Renderer>();
             if (stub != null) b.sillHeight = Mathf.Clamp(stub.bounds.max.y - fr.bounds.min.y + 0.1f, 0.6f, 2.2f);
 

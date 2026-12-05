@@ -20,6 +20,12 @@ public class HudToast : MonoBehaviour
 
     void OnGUI()
     {
+        var hudMatrix = Hud.Begin();          // the HUD's own size (see Hud)
+        try { DrawHud(); } finally { Hud.End(hudMatrix); }
+    }
+
+    void DrawHud()
+    {
         if (string.IsNullOrEmpty(text) || Time.time > until) return;
         if (style == null)
         {
@@ -28,7 +34,7 @@ public class HudToast : MonoBehaviour
         }
         float a = Mathf.Clamp01(Mathf.Min((Time.time - shownAt) / 0.3f, (until - Time.time) / 0.6f));
         style.normal.textColor = new Color(1f, 0.9f, 0.75f, a); shadow.normal.textColor = new Color(0f, 0f, 0f, 0.85f * a);
-        var r = new Rect(0, Screen.height * 0.2f, Screen.width, 50);
+        var r = new Rect(0, Hud.H * 0.2f, Hud.W, 50);
         GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), text, shadow);
         GUI.Label(r, text, style);
     }

@@ -5,7 +5,7 @@ using UnityEngine.Events;
 
 // A pile of debris the player pays to clear (Zombies-style).
 // On purchase the visuals sink into the floor and switch off, and every blocker collider is disabled.
-public class BuyableDebris : MonoBehaviour, IInteractable
+public class BuyableDebris : MonoBehaviour, IInteractable, IBuyable
 {
     public int cost = 1250;
     [Tooltip("What the player sees: the debris model(s). They sink and switch off when bought.")]
@@ -38,6 +38,9 @@ public class BuyableDebris : MonoBehaviour, IInteractable
 
     public bool CanInteract(PlayerInteractor who) =>
         !IsCleared && !clearing && (PlayerPoints.Instance == null || PlayerPoints.Instance.CanAfford(cost));
+
+    public bool TooExpensive(PlayerInteractor who) =>
+        !IsCleared && !clearing && PlayerPoints.Instance != null && !PlayerPoints.Instance.CanAfford(cost);
 
     public void Interact(PlayerInteractor who)
     {

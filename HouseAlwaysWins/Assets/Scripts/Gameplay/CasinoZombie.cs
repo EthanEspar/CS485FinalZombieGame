@@ -10,6 +10,8 @@ using UnityEngine.AI;
 //                  throwers close in to 8 m, stop and throw. Up close they hit, as in David's Zombies-game
 //                  (50 damage, then again every 0.5, 1 or 2 seconds depending on the zombie).
 //                  While the player is down with a Medic self-revive they back off instead (see BackOff).
+//                  Where the way to the player goes over a ledge with a link on it (the Showroom stage), it hops
+//                  up or down with the climbing animation (Hopping) instead of walking round to the stairs.
 // Zombies from floor spawns (no barrier) go straight to Chasing.
 // The elevator car has no NavMesh (it moves), so when the player is in it the zombie walks to the doorway,
 // steps in on foot, and rides along if the car leaves. See "the elevator" below.
@@ -18,8 +20,8 @@ using UnityEngine.AI;
 [RequireComponent(typeof(NavMeshAgent))]
 public class CasinoZombie : MonoBehaviour
 {
-    public enum Kind { Walker, Sprinter, Thrower }
-    public enum State { ToBarrier, Tearing, Climbing, Chasing }
+    public enum Kind { Walker, Sprinter, Thrower, Boss }
+    public enum State { ToBarrier, Tearing, Climbing, Chasing, Hopping }
 
     public Kind kind = Kind.Walker;
     public State state = State.Chasing;
@@ -50,6 +52,14 @@ public class CasinoZombie : MonoBehaviour
     [Tooltip("The swing before the first hit lands.")]
     public float attackWindUp = 0.35f;
 
+    [Header("Boss (Kind.Boss)")]
+    [Tooltip("The Pit Boss's walking speed as a share of the player's. Slow, but it doesn't stop.")]
+    public float bossSpeedShare = 0.42f;
+    public float bossDamage = 70f;
+    public float bossAttackRange = 2.6f;
+    public float bossAttackDelay = 1.4f;
+    public float bossWindUp = 0.65f;
+
     [Header("Stuck")]
     [Tooltip("Seconds without moving before the zombie is spawned again somewhere else. 0 = never.")]
     public float stuckSeconds = 30f;
@@ -59,7 +69,7 @@ public class CasinoZombie : MonoBehaviour
                                         // on "Joints" matches the clips, so all of them get the parameters
     NavMeshAgent agent;
     float groundOffset;                 // how far the pivot sits above the floor
-    float nextRepath, nextTear, nextThrow, stuckSince, climbT, nextAttack, attackDelay = 1f, anchorTime, lastProgress;
+    float nextStep, nextRepath, nextTear, nextThrow, stuckSince, climbT, nextAttack, attackDelay = 1f, anchorTime, lastProgress;
     Vector3 anchor;
     bool engaged, wasInReach;
     Vector3 standAt, climbFrom, climbTo;
@@ -109,11 +119,12 @@ public class CasinoZombie : MonoBehaviour
     /// False once it is dying or being taken away.
     public bool IsAlive => enabled && !removedQuietly;
 
-    float MoveSpeed => playerSpeed * (kind == Kind.Walker ? 0.5f : 0.8f) * speedScale;
+    float MoveSpeed => playerSpeed * (kind == Kind.Boss ? bossSpeedShare : kind == Kind.Walker ? 0.5f : 0.8f) * speedScale;
 
     public static Kind KindFromName(string objectName)
     {
         string n = objectName.ToLowerInvariant();
+        if (n.Contains("boss")) return Kind.Boss;
         if (n.Contains("thrower")) return Kind.Thrower;
         if (n.Contains("sprinter")) return Kind.Sprinter;
         return Kind.Walker;
@@ -127,6 +138,11 @@ public class CasinoZombie : MonoBehaviour
         anchor = transform.position; anchorTime = Time.time;
         if (attackDelays != null && attackDelays.Length > 0) attackDelay = attackDelays[Random.Range(0, attackDelays.Length)];
         sideAngle = Random.value * 360f;
+        if (k == Kind.Boss)                          // the boss hits harder, from further away, and rips the boards off faster
+        {
+            attackDamage = bossDamage; attackRange = bossAttackRange; attackDelay = bossAttackDelay; attackWindUp = bossWindUp;
+            tearInterval *= 0.5f; climbSeconds *= 1.4f;
+        }
     }
 
     void Awake()
@@ -144,7 +160,10 @@ public class CasinoZombie : MonoBehaviour
         agent.speed = MoveSpeed;
         agent.stoppingDistance = 0.2f;
         agent.autoBraking = false;
-        if (!agent.isOnNavMesh && NavMesh.SamplePosition(transform.position, out var hit, 3f, NavMesh.AllAreas)) agent.Warp(hit.position);
+        agent.autoTraverseOffMeshLink = false;      // ledges are climbed by Hopping, with the animation, not slid across
+        // (a zombie in one of the elevator shaft's spawn rooms stays where it is: the nearest NavMesh is another room's)
+        bool shaftRoom = barrier != null && barrier.InElevator;
+        if (!shaftRoom && !agent.isOnNavMesh && NavMesh.SamplePosition(transform.position, out var hit, 3f, NavMesh.AllAreas)) agent.Warp(hit.position);
     }
 
     void OnApplicationQuit() { quitting = true; }
@@ -181,16 +200,25 @@ public class CasinoZombie : MonoBehaviour
             case State.ToBarrier: ToBarrier(); break;
             case State.Tearing: Tearing(); break;
             case State.Climbing: Climbing(); break;
-            default: Chasing(); break;
+            case State.Hopping: Hopping(); break;
+            default:
+                if (carStep == CarStep.None && agent.enabled && agent.isOnOffMeshLink) StartHop();
+                else Chasing();
+                break;
         }
         WatchForStuck();
+        if (kind == Kind.Boss && agent.enabled && agent.velocity.sqrMagnitude > 0.2f && Time.time >= nextStep)
+        {
+            nextStep = Time.time + 0.85f;                 // a heavy footfall you can hear coming
+            BossAudio.PlayStep(Feet);
+        }
         if (anim != null)
             foreach (var a in anims)
             {
                 if (a == null) continue;
                 a.SetFloat("Speed", agent.enabled ? agent.velocity.magnitude : freeSpeed);
                 a.SetBool("Tearing", state == State.Tearing);
-                a.SetBool("Climbing", state == State.Climbing);
+                a.SetBool("Climbing", state == State.Climbing || state == State.Hopping);
             }
     }
 
@@ -198,7 +226,7 @@ public class CasinoZombie : MonoBehaviour
     // on the same spot means it is wedged, and the director spawns it again.
     void WatchForStuck()
     {
-        bool busy = engaged || state == State.Tearing || state == State.Climbing;
+        bool busy = engaged || state == State.Tearing || state == State.Climbing || state == State.Hopping;
         if (busy || (transform.position - anchor).sqrMagnitude > 0.75f * 0.75f)
         {
             anchor = transform.position; anchorTime = Time.time;
@@ -252,7 +280,9 @@ public class CasinoZombie : MonoBehaviour
             agent.enabled = false;
             climbFrom = transform.position;
             Vector3 land = barrier.PlayerSidePoint + barrier.Through * 0.5f;
-            if (NavMesh.SamplePosition(land, out var hit, 2f, NavMesh.AllAreas)) land = hit.position;
+            var lift = ElevatorController.Instance;
+            if (barrier.InElevator) { if (lift != null) land.y = lift.FloorY; }          // into the elevator car, which has no NavMesh
+            else if (NavMesh.SamplePosition(land, out var hit, 2f, NavMesh.AllAreas)) land = hit.position;
             climbTo = land + Vector3.up * groundOffset;
             climbT = 0f; state = State.Climbing;
         }
@@ -271,9 +301,62 @@ public class CasinoZombie : MonoBehaviour
         transform.position = p;
         Face(climbTo);
         if (t < 1f) return;
+        if (barrier != null && barrier.InElevator)
+        {
+            // climbed into the elevator car: carry on as a zombie that walked in through the door (no NavMesh in there)
+            var lift = ElevatorController.Instance;
+            barrier.Leave(this);
+            if (lift != null && !lift.IsMoving && lift.ContainsPoint(Feet + Vector3.up * 0.9f))
+            {
+                carStep = CarStep.Free; state = State.Chasing; nextRepath = 0f;
+                return;
+            }
+            // the car left while it was climbing: it comes back somewhere else
+            if (ZombieDirector.Instance != null) ZombieDirector.Instance.Respawn(this); else Destroy(gameObject);
+            return;
+        }
         agent.enabled = true;
         if (NavMesh.SamplePosition(climbTo, out var hit, 2f, NavMesh.AllAreas)) agent.Warp(hit.position);
         if (barrier != null) barrier.Leave(this);
+        state = State.Chasing; nextRepath = 0f;
+    }
+
+    // ------------------------------------------------------------------ over a ledge (the Showroom stage)
+    // The NavMesh agent has reached a link between the floor and the stage top. It waits there while this moves the body:
+    // up first and then forward when climbing, forward and then down when dropping, with a small arc either way.
+    Vector3 hopFrom, hopTo; float hopT, hopSeconds, hopArc;
+    void StartHop()
+    {
+        var link = agent.currentOffMeshLinkData;
+        hopFrom = transform.position;
+        hopTo = link.endPos + Vector3.up * groundOffset;
+        float rise = hopTo.y - hopFrom.y;
+        hopSeconds = (rise > 0.2f ? 0.95f : 0.6f) * (kind == Kind.Boss ? 1.3f : kind == Kind.Walker ? 1.15f : 1f);
+        hopArc = rise > 0.2f ? 0.3f : 0.2f;
+        hopT = 0f;
+        agent.updatePosition = false; agent.updateRotation = false;
+        state = State.Hopping;
+    }
+
+    void Hopping()
+    {
+        hopT += Time.deltaTime / Mathf.Max(0.2f, hopSeconds);
+        float t = Mathf.Clamp01(hopT);
+        bool up = hopTo.y > hopFrom.y;
+        // going up the body rises early and moves forward late; coming down it is the other way round
+        float across = up ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 1f, t)) : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.75f, t));
+        float rise = up ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.7f, t)) : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.3f, 1f, t));
+        Vector3 p = Vector3.Lerp(hopFrom, hopTo, across);
+        p.y = Mathf.Lerp(hopFrom.y, hopTo.y, rise) + Mathf.Sin(t * Mathf.PI) * hopArc;
+        transform.position = p;
+        Face(new Vector3(hopTo.x, transform.position.y, hopTo.z));
+        if (t < 1f) return;
+        if (agent.enabled)
+        {
+            if (agent.isOnOffMeshLink) agent.CompleteOffMeshLink();
+            agent.updatePosition = true; agent.updateRotation = true;
+            if (agent.isOnNavMesh && (agent.nextPosition - (hopTo - Vector3.up * groundOffset)).sqrMagnitude > 0.5f * 0.5f) agent.Warp(hopTo - Vector3.up * groundOffset);
+        }
         state = State.Chasing; nextRepath = 0f;
     }
 

@@ -12,13 +12,15 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
     [Tooltip("A card that passes above this share of the zombie's height is a headshot (0.75 = the top quarter).")]
     [Range(0.5f, 0.95f)] public float headFrom = 0.75f;
 
-    public bool IsBoss => false;
+    /// True for the Pit Boss: it gets the big bar at the top of the screen, and the Joker and Deep Impact are scaled down for it.
+    [HideInInspector] public bool boss;
+    public bool IsBoss => boss;
     public float CurrentHealth { get; private set; }
     Collider body;
 
     /// Round-1 health of each type, as in the team repo.
     public static float BaseHealth(CasinoZombie.Kind kind) =>
-        kind == CasinoZombie.Kind.Walker ? 30f : kind == CasinoZombie.Kind.Sprinter ? 45f : 60f;
+        kind == CasinoZombie.Kind.Walker ? 30f : kind == CasinoZombie.Kind.Sprinter ? 45f : kind == CasinoZombie.Kind.Thrower ? 60f : 240f;     // the boss: eight walkers
 
     /// size: 1 = the team's zombie size (capsule scale 1.3).
     public static GameObject Create(CasinoZombie.Kind kind, Vector3 position, float size, float health)
@@ -35,7 +37,8 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         agent.speed = 3.5f; agent.acceleration = 8f; agent.angularSpeed = 120f;
 
         var z = go.AddComponent<ZombieStandIn>();
-        z.displayName = n; z.maximumHealth = health; z.CurrentHealth = health;
+        z.displayName = kind == CasinoZombie.Kind.Boss ? "Pit Boss" : n; z.maximumHealth = health; z.CurrentHealth = health;
+        z.boss = kind == CasinoZombie.Kind.Boss;
         return go;
     }
 
@@ -69,13 +72,31 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
             var col = go.AddComponent<CapsuleCollider>();
             col.center = Vector3.up * (tall * 0.5f); col.height = tall; col.radius = 0.35f;
         }
+        if (kind == CasinoZombie.Kind.Boss) TintModel(model, new Color(0.78f, 0.5f, 0.46f));          // bone stained dark red
         if (eyeGlow > 0f) GlowEyes(model, kind, eyeGlow);
         var agent = go.AddComponent<NavMeshAgent>();                 // person-sized, in metres (the zombie object itself isn't scaled)
-        agent.radius = 0.4f; agent.height = tall; agent.baseOffset = 0f;
+        agent.radius = kind == CasinoZombie.Kind.Boss ? 0.6f : 0.4f; agent.height = tall; agent.baseOffset = 0f;
         agent.speed = 3.5f; agent.acceleration = 8f; agent.angularSpeed = 120f;
         var z = go.AddComponent<ZombieStandIn>();
-        z.displayName = kind.ToString(); z.maximumHealth = health; z.CurrentHealth = health;
+        z.displayName = kind == CasinoZombie.Kind.Boss ? "Pit Boss" : kind.ToString(); z.maximumHealth = health; z.CurrentHealth = health;
+        z.boss = kind == CasinoZombie.Kind.Boss;
         return go;
+    }
+
+    // Multiplies the colour of every material on the model (each gets its own copy, so the shared ones stay as they are).
+    static void TintModel(GameObject model, Color tint)
+    {
+        foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+        {
+            var mats = r.materials;
+            foreach (var m in mats)
+            {
+                if (m == null) continue;
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", m.GetColor("_BaseColor") * tint);
+                else if (m.HasProperty("_Color")) m.SetColor("_Color", m.GetColor("_Color") * tint);
+            }
+            r.materials = mats;
+        }
     }
 
     // ------------------------------------------------------------------ glowing eyes
@@ -83,6 +104,7 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
     public static Color EyeColor(CasinoZombie.Kind kind) =>
         kind == CasinoZombie.Kind.Walker ? new Color(1f, 0.6f, 0.1f)
         : kind == CasinoZombie.Kind.Sprinter ? new Color(1f, 0.1f, 0.05f)
+        : kind == CasinoZombie.Kind.Boss ? new Color(1f, 0.02f, 0.02f)
         : new Color(0.2f, 0.6f, 1f);
 
     static readonly System.Collections.Generic.Dictionary<(Material, CasinoZombie.Kind), Material> glowMats = new System.Collections.Generic.Dictionary<(Material, CasinoZombie.Kind), Material>();
@@ -138,6 +160,7 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
     public static Color Tint(CasinoZombie.Kind kind) =>
         kind == CasinoZombie.Kind.Walker ? new Color(0.36f, 0.44f, 0.32f)
         : kind == CasinoZombie.Kind.Sprinter ? new Color(0.55f, 0.22f, 0.18f)
+        : kind == CasinoZombie.Kind.Boss ? new Color(0.5f, 0.12f, 0.1f)
         : new Color(0.38f, 0.33f, 0.52f);
 
     void Awake() { CurrentHealth = maximumHealth; }
@@ -167,6 +190,7 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
     void OnGUI()
     {
         if (Event.current.type != EventType.Repaint || CurrentHealth <= 0f || GameSettings.MenuOpen) return;
+        if (boss) { DrawBossBar(); return; }
         var cam = Camera.main;
         if (cam == null) return;
         if (AimedAt(cam) == this) shownUntil = Mathf.Max(shownUntil, Time.time + 0.6f);
@@ -204,6 +228,36 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         Hud.Shadowed(new Rect(x - 1f, y - 22f * k - 2f, w * 2f, 22f * k), displayName.ToUpperInvariant(), nameStyle, new Color(0.95f, 0.93f, 0.9f), a);
     }
 
+    // The boss's bar: wide, at the top of the screen, from the moment it arrives until it dies.
+    static GUIStyle bossName;
+    void DrawBossBar()
+    {
+        if (GameIntro.Playing) return;
+        float k = Screen.height / 1080f;
+        float w = Mathf.Min(Screen.width * 0.46f, 760f * k), h = Mathf.Max(8f, 18f * k);
+        float x = Mathf.Round((Screen.width - w) * 0.5f), y = Mathf.Round(64f * k);
+        float share = Mathf.Clamp01(CurrentHealth / Mathf.Max(0.01f, maximumHealth));
+        var old = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 0.7f);
+        GUI.DrawTexture(new Rect(x - 3f, y - 3f, w + 6f, h + 6f), Texture2D.whiteTexture);
+        float flash = 1f - Mathf.Clamp01((Time.time - lostAt) / 0.4f);
+        if (flash > 0f && lostFrom > share)
+        {
+            GUI.color = new Color(1f, 1f, 1f, 0.9f * flash);
+            GUI.DrawTexture(new Rect(x + w * share, y, w * (lostFrom - share), h), Texture2D.whiteTexture);
+        }
+        GUI.color = new Color(0.62f, 0.05f, 0.04f, 1f);
+        GUI.DrawTexture(new Rect(x, y, Mathf.Max(1f, w * share), h), Texture2D.whiteTexture);
+        GUI.color = old;
+        if (bossName == null)
+        {
+            bossName = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.LowerCenter, wordWrap = false, fontStyle = FontStyle.Bold };
+            if (Hud.Display != null) bossName.font = Hud.Display;
+        }
+        bossName.fontSize = Mathf.Max(14, Mathf.RoundToInt(34f * k));
+        Hud.Shadowed(new Rect(x, y - 44f * k, w, 44f * k), displayName.ToUpperInvariant(), bossName, new Color(0.92f, 0.86f, 0.78f));
+    }
+
     /// Called by the team's CardProjectile when a card hits (and by anything else that hurts zombies).
     public void TakeDamage(float amount)
     {
@@ -214,10 +268,37 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         {
             head = HitHeight(card) >= headFrom;
             // A headshot multiplies the card's damage. Not a Joker's: that already takes half the zombie's health.
-            if (head && ZombieDirector.Instance != null && card.name != "Joker") amount *= Mathf.Max(1f, ZombieDirector.Instance.headshotDamage);
-            if (PlayerPerks.Has(Perk.DeepImpact)) amount += maximumHealth * PlayerPerks.Instance.deepImpactShare;
+            if (head && ZombieDirector.Instance != null && card.name != "Joker") amount *= Mathf.Max(1f, ZombieDirector.Instance.headshotDamage + PowerUps.HeadshotBonus);
+            // The boss counts as eight walkers' worth of health for these two, so they stay a bonus and don't melt it.
+            if (PlayerPerks.Has(Perk.DeepImpact)) amount += (boss ? maximumHealth / 8f : maximumHealth) * PlayerPerks.Instance.deepImpactShare;
+            if (boss && card.name == "Joker") amount = Mathf.Min(amount, maximumHealth * 0.06f);     // a Joker takes half a normal zombie's health, not half the boss's
         }
         Apply(amount, head);
+        if (PowerUps.SplashShare > 0f) Splash(amount * PowerUps.SplashShare);       // the Splash power-up
+    }
+
+    // Hurts the zombies standing near this one. A splash never causes another splash.
+    void Splash(float amount)
+    {
+        var d = ZombieDirector.Instance;
+        if (d == null || amount <= 0f) return;
+        Vector3 here = transform.position;
+        var near = new System.Collections.Generic.List<ZombieStandIn>();         // collected first: a kill removes the zombie from the director's list
+        foreach (var other in d.Zombies)
+        {
+            if (other == null || other.gameObject == gameObject || !other.IsAlive) continue;
+            if ((other.transform.position - here).sqrMagnitude > PowerUps.SplashRadius * PowerUps.SplashRadius) continue;
+            var hit = other.GetComponent<ZombieStandIn>();
+            if (hit != null && hit.CurrentHealth > 0f) near.Add(hit);
+        }
+        foreach (var hit in near) if (hit != null && hit.CurrentHealth > 0f) hit.Apply(amount, false);
+    }
+
+    /// Gives a zombie that the director took away and brought back the health it had left, so walking away from a
+    /// wounded zombie doesn't heal it.
+    public void RestoreHealth(float health)
+    {
+        CurrentHealth = Mathf.Clamp(health, 1f, maximumHealth);
     }
 
     /// Kills the zombie outright (the editor's F2 test key).

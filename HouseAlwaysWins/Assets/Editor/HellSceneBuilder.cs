@@ -188,7 +188,7 @@ public static class HellSceneBuilder
             { "Perk_Chrome", (new Color(0.8f, 0.8f, 0.82f), 1f, 0.9f) },
             { "PerkBody_juggernog", (new Color(0.32f, 0.025f, 0.02f), 0.3f, 0.75f) },
             { "PerkBody_speedCola", (new Color(0.025f, 0.09f, 0.32f), 0.3f, 0.75f) },
-            { "PerkBody_doubleTap", (new Color(0.50f, 0.42f, 0.28f), 0.3f, 0.75f) },
+            { "PerkBody_doubleTap", (new Color(0.62f, 0.30f, 0.08f), 0.3f, 0.75f) },
             { "PerkBody_quickRev", (new Color(0.03f, 0.20f, 0.06f), 0.3f, 0.75f) },
             { "PerkBall_juggernog", (new Color(0.6f, 0.02f, 0.02f), 0f, 0.85f) },
             { "PerkBall_speedCola", (new Color(0.03f, 0.15f, 0.7f), 0f, 0.85f) },
@@ -270,7 +270,7 @@ public static class HellSceneBuilder
             // the light strips on the perk machines: real light sources, so a little over the bloom threshold
             { "PerkLED_juggernog", (new Color(1f, 0.20f, 0.12f), 1.7f) },
             { "PerkLED_deepImpact", (new Color(0.25f, 0.62f, 1f), 1.7f) },
-            { "PerkLED_doubleTap", (new Color(1f, 0.86f, 0.64f), 1.6f) },
+            { "PerkLED_doubleTap", (new Color(1f, 0.55f, 0.12f), 1.6f) },
             { "PerkLED_quickRev", (new Color(0.28f, 1f, 0.44f), 1.6f) },
         })
             swaps[kv.Key] = GlowMaterial(kv.Key, kv.Value.c, kv.Value.glow);

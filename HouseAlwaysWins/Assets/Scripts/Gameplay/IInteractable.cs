@@ -11,3 +11,10 @@ public interface IHoldInteractable : IInteractable
 {
     float HoldSeconds { get; }
 }
+
+// Things that cost points. When F is pressed on one the player can't pay for, PlayerInteractor plays the "can't afford" sound.
+// (Those things say no in CanInteract, so their Interact is never called and couldn't play it themselves.)
+public interface IBuyable
+{
+    bool TooExpensive(PlayerInteractor who);
+}

@@ -7,7 +7,7 @@ using UnityEngine.Events;
 doorway, with a trigger box the player looks at. Its blue arrow (forward) points from the side with the buy point into
 the room behind the door. The two leaves swing away from whoever opens it.
 A locked door has no price: something else opens it (the Showroom door opens when the slot machine is rebuilt). */
-public class BuyableDoor : MonoBehaviour, IInteractable
+public class BuyableDoor : MonoBehaviour, IInteractable, IBuyable
 {
     public int cost = 1250;
     [Tooltip("Shown in the prompt: \"Press F to open the <doorName> door\".")]
@@ -58,6 +58,14 @@ public class BuyableDoor : MonoBehaviour, IInteractable
         if (IsOpen || opening || locked) return false;
         if (onlyFromBuySide && !OnBuySide(who)) return false;
         return PlayerPoints.Instance == null || PlayerPoints.Instance.CanAfford(cost);
+    }
+
+    /// Everything else about the door would let it be bought, but the player hasn't the points.
+    public bool TooExpensive(PlayerInteractor who)
+    {
+        if (IsOpen || opening || locked) return false;
+        if (onlyFromBuySide && !OnBuySide(who)) return false;
+        return PlayerPoints.Instance != null && !PlayerPoints.Instance.CanAfford(cost);
     }
 
     public void Interact(PlayerInteractor who)

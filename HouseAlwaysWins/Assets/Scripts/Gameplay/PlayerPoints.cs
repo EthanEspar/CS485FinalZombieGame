@@ -37,9 +37,19 @@ public class PlayerPoints : MonoBehaviour
 
     public bool CanAfford(int amount) => Points >= amount;
 
+    static float lastDeny = -9f;
+    /// The "can't afford" sound (Resources/Audio/Sfx/Deny). Mashing F plays it at most four times a second.
+    public static void Deny()
+    {
+        if (Time.unscaledTime - lastDeny < 0.25f) return;
+        lastDeny = Time.unscaledTime;
+        GameSfx.Play("Deny", GameSfx.DenyVolume);
+    }
+
     public bool TrySpend(int amount)
     {
-        if (amount < 0 || Points < amount) return false;
+        if (amount < 0) return false;
+        if (Points < amount) { Deny(); return false; }                        // the perk machines and anything else that asks to be paid
         Points -= amount;
         Changed?.Invoke(Points);
         if (amount > 0) GameSfx.Play("Purchase", GameSfx.PurchaseVolume);       // the cha-ching: every purchase in the game goes through here
@@ -55,6 +65,12 @@ public class PlayerPoints : MonoBehaviour
 
     void OnGUI()
     {
+        var hudMatrix = Hud.Begin();          // the HUD's own size (see Hud)
+        try { DrawHud(); } finally { Hud.End(hudMatrix); }
+    }
+
+    void DrawHud()
+    {
         if (style == null)
         {
             style = new GUIStyle(GUI.skin.label) { fontSize = 26, alignment = TextAnchor.MiddleLeft };
@@ -63,7 +79,7 @@ public class PlayerPoints : MonoBehaviour
         }
         // under the health bar, beside the round number
         string text = "$" + Points;
-        var r = new Rect(Hud.ColumnX, Screen.height - 50f, 300f, 34f);
+        var r = new Rect(Hud.ColumnX, Hud.H - 50f, 300f, 34f);
         Hud.Shadowed(r, text, style, new Color(1f, 0.85f, 0.35f));
 
         // what was just earned, fading out beside the total

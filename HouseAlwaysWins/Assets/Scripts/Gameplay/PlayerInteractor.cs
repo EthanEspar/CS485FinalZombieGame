@@ -49,7 +49,12 @@ public class PlayerInteractor : MonoBehaviour
         bool down = GameSettings.Held(GameAction.Interact);
         bool pressed = GameSettings.Pressed(GameAction.Interact);
 
-        if (Current == null || !Current.CanInteract(this)) { ResetHold(); return; }
+        if (Current == null || !Current.CanInteract(this))
+        {
+            // F on a door or debris the player can't pay for yet: the "can't afford" sound
+            if (pressed && Current is IBuyable buy && buy.TooExpensive(this)) PlayerPoints.Deny();
+            ResetHold(); return;
+        }
 
         if (Current is IHoldInteractable hold)
         {
@@ -151,6 +156,12 @@ public class PlayerInteractor : MonoBehaviour
 
     void OnGUI()
     {
+        var hudMatrix = Hud.Begin();          // the HUD's own size (see Hud)
+        try { DrawHud(); } finally { Hud.End(hudMatrix); }
+    }
+
+    void DrawHud()
+    {
         if (Current == null) return;
         string text = GameSettings.PromptText(Current.GetPrompt(this));    // shows the player's own Use key
         if (string.IsNullOrEmpty(text)) return;
@@ -160,14 +171,14 @@ public class PlayerInteractor : MonoBehaviour
             style.normal.textColor = Color.white;
             shadow = new GUIStyle(style); shadow.normal.textColor = new Color(0f, 0f, 0f, 0.85f);
         }
-        var r = new Rect(0, Screen.height * 0.62f, Screen.width, 40);
+        var r = new Rect(0, Hud.H * 0.62f, Hud.W, 40);
         GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), text, shadow);
         GUI.Label(r, text, style);
 
         if (HoldProgress > 0f)
         {
             // the loading bar under the prompt
-            float w = 260f, h = 12f, x = (Screen.width - w) * 0.5f, y = r.y + 48f;
+            float w = 260f, h = 12f, x = (Hud.W - w) * 0.5f, y = r.y + 48f;
             var old = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.7f); GUI.DrawTexture(new Rect(x - 2, y - 2, w + 4, h + 4), Texture2D.whiteTexture);
             GUI.color = new Color(1f, 1f, 1f, 0.25f); GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);

@@ -5,13 +5,33 @@ using UnityEngine;
 /* A boarded-up doorway between a hidden zombie spawn room and the map (Zombies-style window).
    Zombies walk up to it on their side, pull the boards off one at a time, and only then climb through.
    The player can hold F on it to nail boards back, one at a time, and earns a few points per board.
-   The setup menu makes one of these per barrier and fills in every reference. */
+   The setup menu makes one of these per barrier and fills in every reference.
+
+   Two barriers are in the elevator shaft, one on each floor, in the wall opposite that floor's door (Elevator Stop).
+   They only count while the car is stopped on their floor: the car is the room they open into. Zombies come out of
+   them only while the player is in the car, climb straight into the car, and the player can only repair them from the car. */
 public class ZombieBarrier : MonoBehaviour, IHoldInteractable
 {
     public Transform[] boards;
     public Transform zombieSide;
     public Transform playerSide;
     public Transform spawnPoint;
+
+    public enum ElevatorStop { None, Top, Bottom }
+    [Tooltip("For the two barriers in the elevator shaft: the floor this one is on. None = an ordinary barrier. Left on None, it is worked out from the object's name (Barrier_ElevatorTop / Barrier_ElevatorBottom).")]
+    public ElevatorStop elevatorStop;
+    /// True for the two barriers in the elevator shaft.
+    public bool InElevator => elevatorStop != ElevatorStop.None;
+    /// For an elevator barrier: is the car stopped on this barrier's floor right now? (Always true for ordinary barriers.)
+    public bool CarHere
+    {
+        get
+        {
+            if (!InElevator) return true;
+            var lift = ElevatorController.Instance;
+            return lift != null && !lift.IsMoving && lift.IsAtTop == (elevatorStop == ElevatorStop.Top);
+        }
+    }
 
     [Header("Zombies")]
     public float sillHeight = 1.45f;
@@ -42,6 +62,11 @@ public class ZombieBarrier : MonoBehaviour, IHoldInteractable
 
     void Awake()
     {
+        if (elevatorStop == ElevatorStop.None)
+        {
+            if (name.Contains("ElevatorTop")) elevatorStop = ElevatorStop.Top;
+            else if (name.Contains("ElevatorBottom")) elevatorStop = ElevatorStop.Bottom;
+        }
         if (boards == null) return;
         foreach (var t in boards)
         {
@@ -92,6 +117,7 @@ public class ZombieBarrier : MonoBehaviour, IHoldInteractable
     {
         if (_climber != null && _climber != z) return false;
         if (BoardsUp > 0 || Busy) return false;
+        if (!CarHere) return false;                     // nothing to climb into: the car is on the other floor or moving
         _climber = z; return true;
     }
 
@@ -101,13 +127,13 @@ public class ZombieBarrier : MonoBehaviour, IHoldInteractable
     public string GetPrompt(PlayerInteractor who)
     {
         if (BoardsUp >= BoardCount || BoardCount == 0) return null;
-        if (_climber != null) return null;
+        if (_climber != null || !CarHere) return null;
         return $"Hold F to repair the barrier ({BoardsUp}/{BoardCount} boards)";
     }
 
     public bool CanInteract(PlayerInteractor who)
     {
-        if (_climber != null) return false;
+        if (_climber != null || !CarHere) return false;
         foreach (var b in _boards) if (!b.up && !b.moving) return true;
         return false;
     }

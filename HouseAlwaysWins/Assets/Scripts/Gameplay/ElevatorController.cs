@@ -64,8 +64,10 @@ public class ElevatorController : MonoBehaviour
             dialAxis = toward.sqrMagnitude > 1e-4f ? toward.normalized : Vector3.forward;   // the dial faces away from the shaft
             RotateDial(dialTopAngle);
         }
-        // start: parked at the top, top doors open, bottom doors and the rear gate closed
+        // start: parked at the top, top doors open, bottom doors closed. The rear gate is up whenever the car is parked
+        // (on the top floor it uncovers the boarded doorway behind the car) and comes down for the ride.
         MoveDoors(topDoors, 1f);
+        SetGate(1f);
     }
 
     void OnDestroy() { if (Instance == this) Instance = null; }
@@ -134,7 +136,7 @@ public class ElevatorController : MonoBehaviour
         IsBusy = true; HeadingTop = toTop;
         // 1) close the doors on this floor (and the rear gate if we're at the bottom)
         Play(doorSound);
-        yield return AnimateDoors(IsAtTop ? topDoors : bottomDoors, 1f, 0f, !IsAtTop ? -1 : 0);
+        yield return AnimateDoors(IsAtTop ? topDoors : bottomDoors, 1f, 0f, -1);
         yield return new WaitForSeconds(pauseSeconds);
 
         // 2) travel, carrying the player if they're in the car
@@ -165,7 +167,7 @@ public class ElevatorController : MonoBehaviour
 
         // 3) open the doors on the new floor (the rear gate opens at the bottom)
         Play(doorSound);
-        yield return AnimateDoors(toTop ? topDoors : bottomDoors, 0f, 1f, toTop ? 0 : 1);
+        yield return AnimateDoors(toTop ? topDoors : bottomDoors, 0f, 1f, 1);
         IsBusy = false;
     }
 

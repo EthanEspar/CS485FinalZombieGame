@@ -14,11 +14,14 @@ using UnityEngine;
        Hammer     (loop) nailing a board back onto a barrier, while the Use key is held
        Repair     the last blow as the board goes home
        Pickup     picking up a quest part
-       DoorOpen   a bought door swinging open */
+       DoorOpen   a bought door swinging open
+       Deny       F pressed on something the player can't afford (a door, debris, a perk): PlayerPoints.Deny */
 public static class GameSfx
 {
     /// How loud the cha-ching and the pickup are (they are meant to sit under everything else).
     public const float PurchaseVolume = 0.42f, PickupVolume = 0.5f;
+    /// The "can't afford" buzz. It is short and much louder than the cha-ching, so it plays quieter.
+    public const float DenyVolume = 0.25f;
 
     static readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
     static SfxRunner runner;

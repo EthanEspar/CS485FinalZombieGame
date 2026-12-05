@@ -17,6 +17,10 @@ using UnityEngine.InputSystem;
      - a sprint that lasts sprintSeconds, then needs a rest: nothing for the first moment, a short sprint if
        you go again early, a full one if you wait. Press Sprint once and it stays on until you stop moving
        forward (or hold it, if the player picks "Hold" in the menu). Pressing it again doesn't turn it off.
+     - jumps that tire: each jump in a row is lower than the last, down to a little hop, and it takes a few seconds on
+       the ground to get the full jump back. Landing from a jump also takes away part of your speed, so hopping
+       everywhere is slower than running. A jump out of a slide is the exception: always full height.
+     - a view that bobs gently with your steps at a walk. At a sprint the view is steady and the hands swing instead.
      - a slide (tap C while sprinting) that starts fast and runs out, or stops early if you pull back against it.
        It ends in a crouch with the sprint over: press Sprint again to get up and run. Jump out of a slide and
        tap C again to chain straight into the next one.
@@ -103,6 +107,33 @@ public class FirstPersonController : MonoBehaviour
     [Tooltip("...and ease to a stop over this long, so the stop isn't abrupt. 0 = a dead stop.")]
     public float slideLandGlide = 0.4f;
 
+    [Tooltip("Multiplies Slide Speed and Chain Slide Speed. 1 = as fast as before; 0.9 = a slightly slower slide.")]
+    [Range(0.5f, 1.2f)] public float slideSpeedScale = 0.9f;
+
+    [Header("Jump fatigue")]
+    [Tooltip("How much each jump tires you (1 = completely). At 0.4 the third jump in a row is already weak and the fourth is the little hop.")]
+    [Range(0f, 1f)] public float jumpTirePerJump = 0.4f;
+    [Tooltip("Seconds on the ground to get from the little hop back to a full jump.")]
+    public float jumpRestSeconds = 3f;
+    [Tooltip("The little hop: how high a completely tired jump goes, as a share of Jump Height.")]
+    [Range(0.05f, 1f)] public float tiredJumpShare = 0.25f;
+    [Tooltip("How much of your speed is left when you land from a jump (1 = all of it, the old behaviour).")]
+    [Range(0f, 1f)] public float landSpeedKeep = 0.5f;
+
+    [Header("View bob")]
+    public bool viewBob = true;
+    [Tooltip("How far the view rises and falls with each step at a walk, in metres.")]
+    public float walkBobHeight = 0.03f;
+    [Tooltip("...and at a sprint: bigger and quicker.")]
+    public float sprintBobHeight = 0.075f;
+    [Tooltip("Metres covered per step. Shorter = quicker bobbing.")]
+    public float walkStepLength = 1.9f;
+    public float sprintStepLength = 1.55f;
+    [Tooltip("How far the view tips from side to side with the steps at a sprint, in degrees (a walk uses a third of it).")]
+    public float sprintBobRoll = 1.3f;
+    [Tooltip("Off: the view stays steady while sprinting and only the hands swing. On: the view bobs at a sprint too.")]
+    public bool sprintShakesView = false;
+
     [Header("Testing")]
     [Tooltip("Shows speed, sprint left and state at the top of the screen.")]
     public bool showDebug;
@@ -115,6 +146,15 @@ public class FirstPersonController : MonoBehaviour
     public float Sprint01 => sprintSeconds > 0f ? Mathf.Clamp01(sprintLeft / sprintSeconds) : 1f;
     /// Horizontal speed in metres per second.
     public float Speed => velocity.magnitude;
+    /// The view bob right now: sideways and up/down in metres (the hands use it to sway with the steps).
+    public Vector2 Bob { get; private set; }
+    /// 0 standing still, about 0.4 at a walk, 1 at a full sprint.
+    public float BobStrength { get; private set; }
+    /// 0 = fresh legs, 1 = only the little hop is left.
+    public float JumpTired => jumpTired;
+    public float Pitch => pitch;
+    /// Used by PlayerHealth when the player gets up, so the view carries on from where they were looking on the floor.
+    public void SetPitch(float degrees) { pitch = Mathf.Clamp(degrees, -85f, 85f); }
 
     CharacterController cc;
     int assistMask;                 // what can hide a zombie from aim assist
@@ -145,6 +185,9 @@ public class FirstPersonController : MonoBehaviour
 
     float lastJumpPressed = -99f, lastGroundedTime = -99f, landTime = -99f, landDip;
     bool jumped;
+    float jumpTired;                // 0 fresh .. 1 worn out
+    bool airFromJump;               // in the air because of a jump (not from walking off an edge)
+    float steps, bobAmp, bobRoll, eyeX, viewShare = 1f;
 
     void Awake()
     {
@@ -155,6 +198,7 @@ public class FirstPersonController : MonoBehaviour
         standHeight = cc.height;
         standCenter = cc.center;
         eyeStand = eyeNow = cameraPivot != null ? cameraPivot.localPosition.y : standHeight - 0.2f;
+        eyeX = cameraPivot != null ? cameraPivot.localPosition.x : 0f;
         sprintLeft = sprintSeconds;
 
         // what counts as solid for "is there room to stand up" and "is there floor just below me"
@@ -174,6 +218,7 @@ public class FirstPersonController : MonoBehaviour
         // the player went down: stop dead, so getting back up doesn't carry on an old slide
         velocity = Vector3.zero; verticalVelocity = 0f;
         IsSprinting = false; IsSliding = false; slideQueued = false; sprintLatched = false;
+        airFromJump = false; bobAmp = 0f; Bob = Vector2.zero; BobStrength = 0f;
     }
 
     void Update()
@@ -247,6 +292,8 @@ public class FirstPersonController : MonoBehaviour
 
         bool grounded = IsGrounded;
         if (grounded) lastGroundedTime = Time.time;
+        // tired legs only rest on the ground
+        if (grounded && jumpTired > 0f) jumpTired = Mathf.MoveTowards(jumpTired, 0f, dt / Mathf.Max(0.1f, jumpRestSeconds));
 
         // ---------------------------------------------------------------- crouch and slide (C)
         if (crouchPressed && !IsSliding)
@@ -295,14 +342,19 @@ public class FirstPersonController : MonoBehaviour
             if (IsCrouching && !IsSliding) wantStand = true;                // from a crouch, Space just stands you up
             else
             {
+                bool fromSlide = IsSliding;
                 if (IsSliding)
                 {
                     // slide-jump: the speed carries through the air, and you stand up into the jump
                     EndSlide(true); slideHop = true; slideHopLanded = -1f; slideHopDir = Vector3.zero;
                     velocity *= slideJumpCarry;
                 }
-                verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
-                jumped = true; grounded = false; lastGroundedTime = -99f;
+                // each ordinary jump in a row is lower, down to a little hop.
+                // A jump out of a slide is always full height and doesn't tire the legs.
+                float share = fromSlide ? 1f : Mathf.Lerp(1f, tiredJumpShare, jumpTired);
+                verticalVelocity = Mathf.Sqrt(jumpHeight * share * -2f * gravity);
+                if (!fromSlide) jumpTired = Mathf.Clamp01(jumpTired + jumpTirePerJump);
+                jumped = true; airFromJump = true; grounded = false; lastGroundedTime = -99f;
             }
         }
         if (wantStand && !IsSliding && CanStand()) { IsCrouching = false; wantStand = false; }
@@ -397,6 +449,9 @@ public class FirstPersonController : MonoBehaviour
                 velocity = Vector3.ClampMagnitude(velocity, moving ? walkSpeed : (slideLandGlide > 0f ? slideLandSpeed : 0f));
                 if (!moving && slideLandGlide > 0f) landGlideUntil = Time.time + slideLandGlide;
             }
+            // landing from a jump takes speed away (a slide chained out of the jump keeps its own)
+            if (airFromJump && !IsSliding) velocity *= landSpeedKeep;
+            airFromJump = false;
             slideQueued = false;
         }
         IsGrounded = nowGrounded;
@@ -408,9 +463,26 @@ public class FirstPersonController : MonoBehaviour
             eyeNow = Mathf.Lerp(eyeNow, target, 1f - Mathf.Exp(-crouchLerp * dt));
             float sinceLand = Time.time - landTime;
             float dip = sinceLand < 0.25f ? landDip * Mathf.Sin(sinceLand / 0.25f * Mathf.PI) : 0f;
+
+            // the bob: one rise and fall per step, a sway to the side every other step, and a slight tip with it.
+            // It follows the distance covered, so it keeps time with the feet at any speed.
+            float speedNow = velocity.magnitude;
+            bool stepping = viewBob && IsGrounded && !IsSliding && speedNow > 0.6f;
+            float run = Mathf.InverseLerp(walkSpeed, sprintSpeed, speedNow);
+            if (!IsSprinting) run = 0f;
+            float wantAmp = stepping ? Mathf.Lerp(walkBobHeight * Mathf.Clamp01(speedNow / Mathf.Max(0.1f, walkSpeed)) * (IsCrouching ? 0.6f : 1f), sprintBobHeight, run) : 0f;
+            bobAmp = Mathf.Lerp(bobAmp, wantAmp, 1f - Mathf.Exp(-(stepping ? 9f : 7f) * dt));
+            bobRoll = Mathf.Lerp(bobRoll, stepping ? Mathf.Lerp(sprintBobRoll / 3f, sprintBobRoll, run) : 0f, 1f - Mathf.Exp(-8f * dt));
+            if (stepping) steps += speedNow * dt / Mathf.Max(0.3f, Mathf.Lerp(walkStepLength, sprintStepLength, run));
+            float up = Mathf.Sin(steps * 2f * Mathf.PI), side = Mathf.Sin(steps * Mathf.PI);
+            Bob = new Vector2(side * bobAmp * 0.55f, up * bobAmp);
+            BobStrength = sprintBobHeight > 0f ? Mathf.Clamp01(bobAmp / sprintBobHeight) : 0f;
+
             var lp = cameraPivot.localPosition;
-            cameraPivot.localPosition = new Vector3(lp.x, eyeNow - dip, lp.z);
-            cameraPivot.localEulerAngles = new Vector3(pitch, 0f, 0f);
+            // The view itself only bobs at a walk: at a sprint it stays steady (no screen shake) and only the hands move.
+            viewShare = Mathf.Lerp(viewShare, sprintShakesView || !IsSprinting ? 1f : 0f, 1f - Mathf.Exp(-10f * dt));
+            cameraPivot.localPosition = new Vector3(eyeX + Bob.x * viewShare, eyeNow - dip + Bob.y * viewShare, lp.z);
+            cameraPivot.localEulerAngles = new Vector3(pitch, 0f, -side * bobRoll * viewShare);
         }
     }
 
@@ -480,7 +552,7 @@ public class FirstPersonController : MonoBehaviour
     {
         // from a sprint the slide gets its burst of speed; chained out of a jump it keeps the speed you landed with
         float speed = velocity.magnitude;
-        slideStartSpeed = IsSprinting ? Mathf.Max(speed, slideSpeed) : Mathf.Max(speed, chainSlideSpeed);
+        slideStartSpeed = IsSprinting ? Mathf.Max(speed, slideSpeed * slideSpeedScale) : Mathf.Max(speed, chainSlideSpeed * slideSpeedScale);
         slideDir = speed > 0.5f ? velocity / speed : (slideHop && slideHopDir != Vector3.zero ? slideHopDir : transform.forward);
 
         IsSliding = true; IsSprinting = false; IsCrouching = true; wantStand = false;

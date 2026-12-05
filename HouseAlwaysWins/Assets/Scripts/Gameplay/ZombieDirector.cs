@@ -8,8 +8,11 @@ using UnityEngine.InputSystem;
     - Only barriers near the player are used: the ones in the player's room and in the rooms next door
       (Spawn Rooms Away), and only if their doorway has a walking route to the player through doors that are open.
       So buying a door "wakes up" the barriers beyond it, and walking on puts the ones behind you to sleep.
-    - In the Showroom there are floor spawns instead of barriers; those are only used while the player isn't looking at them.
+    - In the Showroom there are floor spawns instead of barriers (the map's own, plus one in each corner added by
+      ShowroomExtras); those are only used while the player isn't looking at them.
     - A zombie left several rooms behind is taken away and comes out of a barrier near the player instead.
+    - The elevator shaft has a barrier on each floor, behind the car. Those are only used while the player is in the car
+      and it is stopped on that floor; their zombies climb straight into the car.
     - While the player is in the elevator, "where the player is" means the elevator doorway on the floor the car
       is at (or is heading to), because the car itself has no NavMesh.
    Round sizes and zombie health: 6 zombies in round 1 and 18% more each round;
@@ -24,6 +27,8 @@ public class ZombieDirector : MonoBehaviour
     public GameObject walkerPrefab;
     public GameObject sprinterPrefab;
     public GameObject throwerPrefab;
+    [Tooltip("The Pit Boss's model. Empty = the walker model, bigger and stained red. The Skeleton Ghost S4 prefab is not used by anything else, if you want a different look.")]
+    public GameObject bossPrefab;
     [Tooltip("Scales the zombie prefabs (on top of Zombie Size). Lower it if the models are too big. 0.15 suits the Skeleton Ghost (about 17 units tall): about 2.2 m with Zombie Size 0.86.")]
     public float prefabScale = 0.15f;
     [Tooltip("How tall the zombie models stand, in metres (the player is 1.8). Each model is measured and scaled to this, so it works whatever size the model was made at. 0 = use Prefab Scale instead.")]
@@ -66,10 +71,14 @@ public class ZombieDirector : MonoBehaviour
     public float firstRoundDelay = 6f;
     [Tooltip("How high a zombie rises going over a barrier, as a share of the broken door's height. Lower = a lower hop (the legs may brush the door).")]
     [Range(0.2f, 1f)] public float climbHeight = 0.5f;
-    [Tooltip("Played when a round starts. Empty = Assets/Resources/Audio/RoundStart, if it is there.")]
+    [Tooltip("Played when a round starts. Empty = Assets/Resources/Audio/RoundStart, if it is there. It is one of the round start jingles: see Round Start Sounds.")]
     public AudioClip roundStartSound;
-    [Tooltip("Played when the last zombie of a round dies. Empty = Assets/Resources/Audio/RoundEnd, if it is there.")]
+    [Tooltip("Played when the last zombie of a round dies. Empty = Assets/Resources/Audio/RoundEnd, if it is there. It is one of the round end jingles: see Round End Sounds.")]
     public AudioClip roundEndSound;
+    [Tooltip("More round start jingles. Each round plays a different one, and none comes back until all have played. Every sound in Assets/Resources/Audio/RoundStarts is added by itself, so a new jingle only has to be dropped in that folder.")]
+    public AudioClip[] roundStartSounds;
+    [Tooltip("More round end jingles, picked the same way. Every sound in Assets/Resources/Audio/RoundEnds is added by itself.")]
+    public AudioClip[] roundEndSounds;
     [Range(0f, 1f)] public float roundSoundVolume = 0.8f;
     [Tooltip("The new round's number (and \"Round 1\") starts to fade in this long after the round start jingle begins: on its first chime.")]
     public float numberAppearsAfter = 0.45f;
@@ -80,6 +89,25 @@ public class ZombieDirector : MonoBehaviour
     public float spawnFasterPerRound = 0.05f;
     public float fastestSpawnEvery = 0.4f;
     public int sprintersFromRound = 3;
+    [Tooltip("After this round no more walkers come: only sprinters and throwers. 0 = walkers in every round.")]
+    public int walkersUntilRound = 10;
+    [Tooltip("Share of throwers once the walkers are gone (the rest are sprinters).")]
+    [Range(0f, 1f)] public float lateThrowerShare = 0.3f;
+
+    [Header("Pit Boss")]
+    [Tooltip("A boss comes in every round that is a multiple of this (5, 10, 15...). 0 = no bosses.")]
+    public int bossEvery = 5;
+    [Tooltip("Share of that round's usual zombies that come along with the boss.")]
+    [Range(0f, 1f)] public float bossRoundShare = 0.5f;
+    [Tooltip("The first boss stands this tall, in metres (zombies are 1.8). Each later boss is a little taller.")]
+    public float bossHeight = 2.8f;
+    public float bossGrowth = 0.15f;
+    public float maxBossHeight = 3.6f;
+    [Tooltip("Points for killing a boss.")]
+    public int bossPoints = 2500;
+    [Tooltip("Played when the boss arrives. Empty = Assets/Resources/Audio/BossRoar if it is there, else a growl made in code.")]
+    public AudioClip bossRoarSound;
+    [Range(0f, 1f)] public float bossRoarVolume = 0.9f;
 
     [Header("Points")]
     public int pointsPerKill = 140;
@@ -92,6 +120,8 @@ public class ZombieDirector : MonoBehaviour
     // again later doesn't undo your own tuning.
     [HideInInspector] public int tuningVersion;
 
+    /// Raised when the last zombie of a round is dead (the round number).
+    public event System.Action<int> RoundCleared;
     public int Round { get; private set; }
     /// Zombies the player has killed this game, and how many of those were headshots.
     public int Kills { get; private set; }
@@ -130,6 +160,10 @@ public class ZombieDirector : MonoBehaviour
     Vector3 _navPoint; bool _hasNavPoint;       // where zombies are heading: the player's spot on the NavMesh
     int _spawnHops = 1;                         // how many rooms away spawns are being used right now
     const int WidestSpawnHops = 3;
+    bool _bossPending; int _spawnedInRound, _bossAfter = 2, _bossesSoFar; float _bossBannerUntil;
+    public bool IsBossRound(int round) => bossEvery > 0 && round >= bossEvery && round % bossEvery == 0;
+    /// True while a boss is still on its way or alive.
+    public bool BossActive { get { if (_bossPending) return true; foreach (var z in _alive) if (z != null && z.kind == CasinoZombie.Kind.Boss && !z.removedQuietly) return true; return false; } }
     int _toSpawn; float _nextSpawn, _nextRound = -1f, _nextScan, _bannerUntil;
     float _clearedAt = -1f, _roundShownAt = -99f;      // for the corner number: when the last round was cleared, when this one's number appeared
     // the corner number rests in a dark blood red; between rounds it turns white
@@ -158,6 +192,16 @@ public class ZombieDirector : MonoBehaviour
             else if (Camera.main != null) player = Camera.main.transform.root;
         }
         if (autoStart) _nextRound = Time.time + firstRoundDelay;
+
+        // the Showroom: a floor spawn in each corner, and links that let zombies climb the stage (see ShowroomExtras)
+        var extra = ShowroomExtras.Build(transform, floorSpawns);
+        if (extra.Count > 0)
+        {
+            var all = new List<Transform>();
+            if (floorSpawns != null) all.AddRange(floorSpawns);
+            all.AddRange(extra);
+            floorSpawns = all.ToArray();
+        }
     }
 
     void Update()
@@ -165,6 +209,7 @@ public class ZombieDirector : MonoBehaviour
         _alive.RemoveAll(z => z == null);
         if (player == null) return;
         if (PlayerHealth.Instance != null && PlayerHealth.Instance.IsDead) return;        // game over: nothing more spawns
+        if (GameEnding.Won) return;                                                       // the player got out
 
         if (Time.time >= _nextScan) { ScanSpawns(); RecycleLost(); _nextScan = Time.time + 1.5f; }
 
@@ -179,8 +224,9 @@ public class ZombieDirector : MonoBehaviour
         else if (_alive.Count == 0 && _nextRound < 0f && Round > 0) 
         {
             // round cleared. The pause is long enough for the end jingle to ring out before the next round's jingle.
-            float jingle = PlaySting(roundEndSound, "Audio/RoundEnd");
+            float jingle = PlaySting(NextJingle(ref _endJingles, roundEndSound, roundEndSounds, "Audio/RoundEnd"), null);
             _nextRound = Time.time + Mathf.Max(betweenRounds, jingle + 1.5f); _clearedAt = Time.time;
+            RoundCleared?.Invoke(Round);
         }
 
         // round 1 waits for the opening fade to finish, so "Round 1" appears once the player can see
@@ -196,10 +242,46 @@ public class ZombieDirector : MonoBehaviour
         Round++;
         _nextRound = -1f;
         _toSpawn = ZombiesInRound(Round);
+        _spawnedInRound = 0; _bossPending = false; _bossAfter = 2;
+        _returning.Clear(); _bossHealthLeft = -1f;
+        if (IsBossRound(Round))
+        {
+            _toSpawn = Mathf.RoundToInt(_toSpawn * bossRoundShare) + 1;      // the boss is one of the spawns, and arrives after the first two
+            _bossPending = true;
+        }
         _nextSpawn = Time.time + 2f;
         _clearedAt = -1f; _roundShownAt = Time.time;
         _bannerUntil = Round == 1 ? Time.time + numberAppearsAfter + 3.5f : 0f;      // only round 1 is announced in the middle of the screen
-        PlaySting(roundStartSound, "Audio/RoundStart");
+        PlaySting(NextJingle(ref _startJingles, roundStartSound, roundStartSounds, "Audio/RoundStart"), null);
+    }
+
+    // The round jingles. Each kind is dealt like a deck of cards: shuffled, played through once, shuffled again, and the
+    // first of a new shuffle is never the one that just played. So with several jingles no two rounds in a row sound the same.
+    class JingleDeck { public readonly System.Collections.Generic.List<AudioClip> clips = new System.Collections.Generic.List<AudioClip>(); public int next; public AudioClip last; }
+    JingleDeck _startJingles, _endJingles;
+
+    // single: the one clip set in the Inspector (or Resources/<path>); extra: the Inspector's list; plus everything in Resources/<path>s.
+    AudioClip NextJingle(ref JingleDeck deck, AudioClip single, AudioClip[] extra, string path)
+    {
+        if (deck == null)
+        {
+            var d = new JingleDeck();
+            void Add(AudioClip c) { if (c != null && !d.clips.Contains(c)) d.clips.Add(c); }
+            Add(single != null ? single : Resources.Load<AudioClip>(path));
+            if (extra != null) foreach (var c in extra) Add(c);
+            foreach (var c in Resources.LoadAll<AudioClip>(path + "s")) Add(c);
+            d.next = d.clips.Count;                                         // shuffle before the first one
+            deck = d;
+        }
+        int n = deck.clips.Count;
+        if (n == 0) return null;
+        if (deck.next >= n)
+        {
+            for (int i = n - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (deck.clips[i], deck.clips[j]) = (deck.clips[j], deck.clips[i]); }
+            if (n > 1 && deck.clips[0] == deck.last) (deck.clips[0], deck.clips[n - 1]) = (deck.clips[n - 1], deck.clips[0]);
+            deck.next = 0;
+        }
+        return deck.last = deck.clips[deck.next++];
     }
 
     // Round jingles play flat (not from a place in the world), so they are the same volume wherever the player stands.
@@ -207,15 +289,20 @@ public class ZombieDirector : MonoBehaviour
     // Returns how long the clip is (0 if there is none).
     float PlaySting(AudioClip clip, string fallback)
     {
-        if (clip == null) clip = Resources.Load<AudioClip>(fallback);
+        if (clip == null && !string.IsNullOrEmpty(fallback)) clip = Resources.Load<AudioClip>(fallback);
         if (clip == null) return 0f;
+        Stings().PlayOneShot(clip, roundSoundVolume);
+        return clip.length;
+    }
+
+    AudioSource Stings()
+    {
         if (_stings == null)
         {
             _stings = gameObject.AddComponent<AudioSource>();
             _stings.playOnAwake = false; _stings.spatialBlend = 0f; _stings.loop = false;
         }
-        _stings.PlayOneShot(clip, roundSoundVolume);
-        return clip.length;
+        return _stings;
     }
 
     /// Called by a zombie when it is destroyed.
@@ -225,16 +312,45 @@ public class ZombieDirector : MonoBehaviour
         if (z.removedQuietly) return;
         Kills++; if (z.killedByHeadshot) Headshots++;          // for the scoreboard
         if (PlayerPoints.Instance == null) return;
-        if (z.killedByHeadshot) PlayerPoints.Instance.Add(pointsPerKill + headshotBonus, "HEADSHOT");
-        else PlayerPoints.Instance.Add(pointsPerKill);
+        float rich = PowerUps.PointsMultiplier;                                   // High Roller
+        if (z.kind == CasinoZombie.Kind.Boss) { PlayerPoints.Instance.Add(Mathf.RoundToInt(bossPoints * rich), "PIT BOSS"); return; }
+        if (z.killedByHeadshot) PlayerPoints.Instance.Add(Mathf.RoundToInt((pointsPerKill + headshotBonus) * rich), "HEADSHOT");
+        else PlayerPoints.Instance.Add(Mathf.RoundToInt(pointsPerKill * rich));
+    }
+
+    /// The player has bought the ending: every zombie goes, and nothing more comes.
+    public void EndGame()
+    {
+        _toSpawn = 0; _bossPending = false; _nextRound = -1f; _returning.Clear();
+        foreach (var z in _alive.ToArray())
+        {
+            if (z == null) continue;
+            z.removedQuietly = true;
+            Destroy(z.gameObject);
+        }
+        _alive.Clear();
     }
 
     /// A zombie that is stuck: take it away without points and spawn it again from a barrier.
     public void Respawn(CasinoZombie z)
     {
         if (z == null || z.removedQuietly) return;
-        z.removedQuietly = true; _toSpawn++; Respawned++;
+        z.removedQuietly = true; Requeue(z); Respawned++;
         Destroy(z.gameObject);
+    }
+
+    // A zombie taken away without a kill has to be spawned again. A boss comes back as the boss, at once.
+    // It comes back as the same kind with the health it had left: leaving a wounded zombie behind doesn't heal it.
+    struct Returning { public CasinoZombie.Kind kind; public float health; }
+    readonly List<Returning> _returning = new List<Returning>();
+    float _bossHealthLeft = -1f;
+    void Requeue(CasinoZombie z)
+    {
+        _toSpawn++;
+        var body = z.GetComponent<ZombieStandIn>();
+        float left = body != null ? body.CurrentHealth : -1f;
+        if (z.kind == CasinoZombie.Kind.Boss) { _bossPending = true; _bossAfter = 0; _bossHealthLeft = left; }
+        else if (left > 0f) _returning.Add(new Returning { kind = z.kind, health = left });
     }
 
     // The player's spot on the NavMesh. In the elevator car (which has no NavMesh) it is the doorway on the floor
@@ -282,6 +398,12 @@ public class ZombieDirector : MonoBehaviour
             foreach (var b in barriers)
             {
                 if (b == null || b.spawnPoint == null) continue;
+                if (b.InElevator)
+                {
+                    // the two barriers in the elevator shaft: only while the player is in the car and it is stopped on that floor
+                    if (PlayerInElevator && b.CarHere) _found.Add(new Spawn { barrier = b, len = 2f, hops = 0 });
+                    continue;
+                }
                 int hops = HopsFromPlayer(RoomOf(b));
                 if (hops > WidestSpawnHops) continue;
                 float len = RouteLength(b.PlayerSidePoint + b.Through * 0.5f, _navPoint);
@@ -328,7 +450,7 @@ public class ZombieDirector : MonoBehaviour
         int nearHops = Mathf.Max(1, _spawnHops);
         foreach (var z in _alive)
         {
-            if (z == null || z.removedQuietly || z.InElevator || z.state == CasinoZombie.State.Climbing) continue;
+            if (z == null || z.removedQuietly || z.InElevator || z.state == CasinoZombie.State.Climbing || z.state == CasinoZombie.State.Hopping) continue;
             bool far, lost = false;
             if (z.state == CasinoZombie.State.Chasing)
             {
@@ -336,6 +458,7 @@ public class ZombieDirector : MonoBehaviour
                 lost = len < 0f;
                 far = (lost || len > farRouteLength) && HopsFromPlayer(RoomMap.RoomAt(z.Feet + Vector3.up * 0.9f)) > nearHops;
             }
+            else if (z.barrier != null && z.barrier.InElevator) far = !(PlayerInElevator && z.barrier.CarHere);     // the car left, or the player got out
             else far = z.barrier != null && HopsFromPlayer(RoomOf(z.barrier)) > nearHops;
 
             if (!lost) z.lostSince = 0f; else if (z.lostSince <= 0f) z.lostSince = Time.time;
@@ -344,7 +467,7 @@ public class ZombieDirector : MonoBehaviour
             bool move = (lost && Time.time - z.lostSince >= recycleAfterSeconds)
                      || (far && Time.time - z.farSince >= farSeconds && !Seen(z.Feet));
             if (!move) continue;
-            z.removedQuietly = true; _toSpawn++; MovedUp++;
+            z.removedQuietly = true; Requeue(z); MovedUp++;
             Destroy(z.gameObject);
         }
     }
@@ -396,15 +519,35 @@ public class ZombieDirector : MonoBehaviour
         if (pickB == null && pickF == null) return false;
 
         Vector3 at = pickB != null ? pickB.spawnPoint.position : pickF.position;
-        if (NavMesh.SamplePosition(at, out var hit, 2.5f, NavMesh.AllAreas)) at = hit.position;
+        bool shaftRoom = pickB != null && pickB.InElevator;        // those little rooms may have no NavMesh: spawn exactly on the point
+        if (!shaftRoom && NavMesh.SamplePosition(at, out var hit, 2.5f, NavMesh.AllAreas)) at = hit.position;
 
-        var kind = PickKind();
+        bool bossNow = _bossPending && _spawnedInRound >= _bossAfter;
+        // zombies that were taken away come back first, as they were
+        float healthLeft = -1f;
+        CasinoZombie.Kind kind;
+        if (bossNow) { kind = CasinoZombie.Kind.Boss; healthLeft = _bossHealthLeft; _bossHealthLeft = -1f; }
+        else if (_returning.Count > 0) { kind = _returning[0].kind; healthLeft = _returning[0].health; _returning.RemoveAt(0); }
+        else kind = PickKind();
         var go = MakeZombie(kind, at);
+        if (healthLeft > 0f) { var body = go.GetComponent<ZombieStandIn>(); if (body != null) body.RestoreHealth(healthLeft); }
         var z = go.GetComponent<CasinoZombie>();
         if (z == null) z = go.AddComponent<CasinoZombie>();
         z.Init(kind, pickB, player, playerSpeed, zombieSpeed, stuckSeconds);
         _alive.Add(z);
+        _spawnedInRound++;
+        if (bossNow) BossArrives();
         return true;
+    }
+
+    // The boss has just come out of its spawn point: warn the player.
+    void BossArrives()
+    {
+        _bossPending = false; _bossesSoFar++;
+        _bossBannerUntil = Time.time + 4f;
+        var clip = bossRoarSound != null ? bossRoarSound : BossAudio.Roar;
+        if (clip == null) return;
+        Stings().PlayOneShot(clip, bossRoarVolume);
     }
 
     int Heading(ZombieBarrier b)
@@ -416,6 +559,9 @@ public class ZombieDirector : MonoBehaviour
 
     CasinoZombie.Kind PickKind()
     {
+        // late rounds: no walkers at all
+        if (walkersUntilRound > 0 && Round > walkersUntilRound)
+            return Random.value < lateThrowerShare ? CasinoZombie.Kind.Thrower : CasinoZombie.Kind.Sprinter;
         float sprinter = Round >= sprintersFromRound ? Mathf.Min(0.5f, 0.2f + 0.05f * (Round - sprintersFromRound)) : 0f;
         float thrower = Round > sprintersFromRound ? Mathf.Min(0.25f, 0.1f + 0.03f * (Round - sprintersFromRound)) : 0f;
         float r = Random.value;
@@ -426,11 +572,15 @@ public class ZombieDirector : MonoBehaviour
 
     GameObject MakeZombie(CasinoZombie.Kind kind, Vector3 floorPoint)
     {
-        float health = Mathf.Round(ZombieStandIn.BaseHealth(kind) * HealthMultiplier(Round));
-        GameObject prefab = kind == CasinoZombie.Kind.Thrower ? throwerPrefab : kind == CasinoZombie.Kind.Sprinter ? sprinterPrefab : walkerPrefab;
+        float health = Mathf.Round(ZombieStandIn.BaseHealth(kind) * HealthMultiplier(Round));      // the boss: eight walkers' worth
+        GameObject prefab = kind == CasinoZombie.Kind.Boss ? (bossPrefab != null ? bossPrefab : walkerPrefab)
+            : kind == CasinoZombie.Kind.Thrower ? throwerPrefab : kind == CasinoZombie.Kind.Sprinter ? sprinterPrefab : walkerPrefab;
+        bool boss = kind == CasinoZombie.Kind.Boss;
+        float height = boss ? Mathf.Min(maxBossHeight, bossHeight + bossGrowth * _bossesSoFar) : modelHeight;      // each boss is a little taller than the last
+        float size = boss ? zombieSize * height / 1.8f : zombieSize;                                            // (the capsule stand-in scales with this)
         var go = prefab != null
-            ? ZombieStandIn.CreateFromPrefab(prefab, kind, floorPoint, zombieSize, health, prefabScale, modelHeight, eyeGlow)
-            : ZombieStandIn.Create(kind, floorPoint + Vector3.up * 1.3f * zombieSize, zombieSize, health);
+            ? ZombieStandIn.CreateFromPrefab(prefab, kind, floorPoint, size, health, prefabScale, height, boss ? eyeGlow * 1.4f : eyeGlow)
+            : ZombieStandIn.Create(kind, floorPoint + Vector3.up * 1.3f * size, size, health);
         var agent = go.GetComponent<NavMeshAgent>();
         if (agent != null) agent.Warp(floorPoint);
         return go;
@@ -468,6 +618,12 @@ public class ZombieDirector : MonoBehaviour
     // round counter
     void OnGUI()
     {
+        var hudMatrix = Hud.Begin();          // the HUD's own size (see Hud)
+        try { DrawHud(); } finally { Hud.End(hudMatrix); }
+    }
+
+    void DrawHud()
+    {
         if (Round <= 0) return;
         if (_round == null)
         {
@@ -499,10 +655,16 @@ public class ZombieDirector : MonoBehaviour
             alpha = Mathf.SmoothStep(0f, 1f, t / 2.2f);
             colour = Color.Lerp(Color.white, BloodRed, Mathf.SmoothStep(0f, 1f, (t - 2.2f) / 2.8f));
         }
-        if (alpha > 0.005f) Hud.Shadowed(new Rect(Hud.Left, Screen.height - 128f, w + 8f, 112f), num, _round, colour, alpha);
+        if (alpha > 0.005f) Hud.Shadowed(new Rect(Hud.Left, Hud.H - 128f, w + 8f, 112f), num, _round, colour, alpha);
+        if (Time.time < _bossBannerUntil)
+        {
+            float a = Mathf.Clamp01((_bossBannerUntil - Time.time) / 1f) * Mathf.Clamp01((Time.time - (_bossBannerUntil - 4f)) / 0.4f);
+            var bb = new Rect(0, Hud.H * 0.22f, Hud.W, 90);
+            Hud.Shadowed(bb, "THE PIT BOSS", _banner, new Color(0.8f, 0.07f, 0.04f), a);
+        }
         if (Time.time < _bannerUntil && Time.time >= _roundShownAt + numberAppearsAfter)
         {
-            var b = new Rect(0, Screen.height * 0.3f, Screen.width, 80);
+            var b = new Rect(0, Hud.H * 0.3f, Hud.W, 80);
             GUI.Label(new Rect(b.x + 3, b.y + 3, b.width, b.height), "Round " + Round, _bannerShadow);
             GUI.Label(b, "Round " + Round, _banner);
         }

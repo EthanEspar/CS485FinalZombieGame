@@ -6,9 +6,10 @@ using UnityEngine.SceneManagement;
 
 // The player's health. Put it on the player (the setup menu does).
 // Health comes back after 3 seconds without being hit (5 if you were hit a lot), and going down costs you every perk.
-// Without a Medic self-revive, going down is game over. With one, the player drops to the floor for downSeconds:
+// Without a Medic self-revive, going down is game over. With one, the player drops to the floor for reviveSeconds:
 // the picture goes black and white, the view lies on its side near the ground, and the zombies back away
-// (CasinoZombie.BackOff). Then the player gets up on half health with a moment in which nothing can hit them.
+// (CasinoZombie.BackOff). The player can still look around from the floor (mouse or right stick), but not move or throw.
+// Then the player gets up on half health with a moment in which nothing can hit them.
 public class PlayerHealth : MonoBehaviour
 {
     public static PlayerHealth Instance { get; private set; }
@@ -27,7 +28,9 @@ public class PlayerHealth : MonoBehaviour
 
     [Header("Down with a Medic self-revive")]
     [Tooltip("Seconds on the floor before the self-revive gets you up.")]
-    public float downSeconds = 8f;
+    public float reviveSeconds = 7f;        // (was downSeconds = 8; renamed so scenes saved with the old number pick up the new one)
+    [Tooltip("How far up and down the player can look while lying on the floor, in degrees.")]
+    public float downLookUp = 55f, downLookDown = 35f;
     [Tooltip("How high the eyes are above the floor while lying down, in metres.")]
     public float proneEyeHeight = 0.35f;
     [Tooltip("How far the view tips onto its side while lying down, in degrees.")]
@@ -40,11 +43,11 @@ public class PlayerHealth : MonoBehaviour
     public float Health { get; private set; }
     public bool IsDown { get; private set; }
     public bool IsDead { get; private set; }
-    public float MaxHealth => baseHealth + (PlayerPerks.Has(Perk.Jugger) ? PlayerPerks.Instance.juggerHealthBonus : 0f);
+    public float MaxHealth => baseHealth + (PlayerPerks.Has(Perk.Jugger) ? PlayerPerks.Instance.juggerHealthBonus : 0f) + PowerUps.HealthBonus;
     /// Zombies check this before they hit.
-    public bool CanBeHit => !IsDown && !IsDead && Time.time >= safeUntil;
+    public bool CanBeHit => !IsDown && !IsDead && !GameEnding.Won && Time.time >= safeUntil;
     /// False while down or dead: no throwing, no moving.
-    public bool CanAct => !IsDown && !IsDead;
+    public bool CanAct => !IsDown && !IsDead && !GameEnding.Won;
     /// How many times the player has gone down this game (the last one, the game over, counts).
     public int Downs { get; private set; }
     /// True while the player is on the floor with a self-revive and for a moment after: zombies move away instead of chasing.
@@ -72,11 +75,23 @@ public class PlayerHealth : MonoBehaviour
     void Start()
     {
         if (PlayerPerks.Instance != null) PlayerPerks.Instance.Changed += OnPerksChanged;
+        lastMax = MaxHealth;
+        PowerUps.Changed += OnPowerUpsChanged;
     }
 
     void OnDestroy()
     {
         if (PlayerPerks.Instance != null) PlayerPerks.Instance.Changed -= OnPerksChanged;
+        PowerUps.Changed -= OnPowerUpsChanged;
+    }
+
+    // Thick Skin: the extra health is there at once, not something to wait for
+    float lastMax;
+    void OnPowerUpsChanged()
+    {
+        float max = MaxHealth;
+        if (max > lastMax && !IsDown && !IsDead) Health = Mathf.Min(max, Health + (max - lastMax));
+        lastMax = max;
     }
 
     void OnPerksChanged()
@@ -106,12 +121,13 @@ public class PlayerHealth : MonoBehaviour
         if (mover != null) mover.enabled = false;
         if (revive)
         {
-            IsDown = true; downAt = Time.time; reviveAt = Time.time + Mathf.Max(1.5f, downSeconds);
+            IsDown = true; downAt = Time.time; reviveAt = Time.time + Mathf.Max(1.5f, reviveSeconds);
             eye = mover != null ? mover.cameraPivot : null;
             if (eye != null)
             {
                 eyeY = eye.localPosition.y;
                 eyePitch = eye.localEulerAngles.x; if (eyePitch > 180f) eyePitch -= 360f;
+                downPitch = Mathf.Clamp(eyePitch, -downLookUp, downLookDown);
             }
         }
         else IsDead = true;
@@ -139,28 +155,43 @@ public class PlayerHealth : MonoBehaviour
             Health = MaxHealth * 0.5f;
             safeUntil = Time.time + safeAfterRevive;
             lastHit = Time.time; hitTimes.Clear();
-            if (mover != null) mover.enabled = true;
+            if (mover != null) { mover.SetPitch(downPitch); mover.enabled = true; }     // carry on looking where they were looking
             return;
         }
 
         float wait = hitTimes.Count >= hurtThreshold ? regenDelayHurt : regenDelay;
         if (Health < MaxHealth && Time.time - lastHit >= wait)
         {
-            float rate = regenRate * (PlayerPerks.Has(Perk.Medic) ? PlayerPerks.Instance.medicRegen : 1f);
+            float rate = regenRate * (PlayerPerks.Has(Perk.Medic) ? PlayerPerks.Instance.medicRegen : 1f) * PowerUps.RegenMultiplier;
             Health = Mathf.Min(MaxHealth, Health + rate * Time.deltaTime);
         }
     }
 
     // Lying on the floor: the view sinks to just above the ground and tips onto its side, and comes back up
     // over the last moment so that getting up joins on to where the mover takes over again.
+    float downPitch;
     void Lie()
     {
         if (eye == null) return;
+        // looking around from the floor: the same mouse and stick settings as on your feet
+        if (Cursor.lockState == CursorLockMode.Locked && !GameSettings.MenuOpen && mover != null)
+        {
+            Vector2 look = Vector2.zero;
+            if (Mouse.current != null) look = Mouse.current.delta.ReadValue() * (mover.lookSensitivity * GameSettings.SensitivityScale);
+            Vector2 stick = GameSettings.PadLook();
+            if (stick != Vector2.zero)
+            {
+                float s = GameSettings.PadSensitivityScale * Time.deltaTime;
+                look += new Vector2(stick.x * mover.stickLookSpeed.x, stick.y * mover.stickLookSpeed.y) * s;
+            }
+            transform.Rotate(0f, look.x, 0f);
+            downPitch = Mathf.Clamp(downPitch - look.y, -downLookUp, downLookDown);
+        }
         float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Min((Time.time - downAt) / 0.45f, (reviveAt - Time.time) / 0.7f)));
         float floor = body != null ? body.center.y - body.height * 0.5f : 0f;
         var p = eye.localPosition;
         eye.localPosition = new Vector3(p.x, Mathf.Lerp(eyeY, floor + proneEyeHeight, k), p.z);
-        eye.localEulerAngles = new Vector3(Mathf.Lerp(eyePitch, -6f, k), 0f, proneRoll * k);
+        eye.localEulerAngles = new Vector3(downPitch, 0f, proneRoll * k);
     }
 
     // The black and white picture: a post-processing volume made here the first time it is needed, so nothing has to be
@@ -201,7 +232,7 @@ public class PlayerHealth : MonoBehaviour
             reviving = new GUIStyle(GUI.skin.label) { fontSize = 30, alignment = TextAnchor.MiddleCenter };
             if (Hud.Display != null) reviving.font = Hud.Display; else reviving.fontStyle = FontStyle.Bold;
         }
-        float w = 320f, x = (Screen.width - w) * 0.5f, y = Screen.height * 0.68f;
+        float w = 320f, x = (Hud.W - w) * 0.5f, y = Hud.H * 0.68f;
         float done = Mathf.Clamp01((Time.time - downAt) / Mathf.Max(0.1f, reviveAt - downAt));
         Hud.Shadowed(new Rect(x, y - 46f, w, 40f), "REVIVING", reviving, Color.white);
         var old = GUI.color;
@@ -223,14 +254,20 @@ public class PlayerHealth : MonoBehaviour
 
     void OnGUI()
     {
+        var hudMatrix = Hud.Begin();          // the HUD's own size (see Hud)
+        try { DrawHud(); } finally { Hud.End(hudMatrix); }
+    }
+
+    void DrawHud()
+    {
         var old = GUI.color;
         // the screen reddens as health drops, and flashes on a hit
         float hurt = Mathf.Clamp01(1f - Health / Mathf.Max(1f, MaxHealth));
         float a = IsDead ? 0.55f : Mathf.Clamp01(hurt * 0.38f + flash * 0.25f) * (1f - grey);      // no red over the black and white
-        if (a > 0.01f) { GUI.color = new Color(0.45f, 0f, 0f, a); GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture); }
+        if (a > 0.01f) { GUI.color = new Color(0.45f, 0f, 0f, a); GUI.DrawTexture(new Rect(0, 0, Hud.W, Hud.H), Texture2D.whiteTexture); }
 
         // health: a thin white bar with the number above its right end, beside the round number
-        float w = Hud.BarWidth, bh = 7f, x = Hud.ColumnX, y = Screen.height - 60f;
+        float w = Hud.BarWidth, bh = 7f, x = Hud.ColumnX, y = Hud.H - 60f;
         float share = Mathf.Clamp01(Health / Mathf.Max(1f, MaxHealth));
         trail = Mathf.Max(share, Mathf.MoveTowards(trail, share, Time.deltaTime * 0.6f));
         GUI.color = new Color(0f, 0f, 0f, 0.65f); GUI.DrawTexture(new Rect(x - 2, y - 2, w + 4, bh + 4), Texture2D.whiteTexture);
@@ -256,13 +293,13 @@ public class PlayerHealth : MonoBehaviour
             small.normal.textColor = Color.white;
         }
         int round = ZombieDirector.Instance != null ? ZombieDirector.Instance.Round : 0;
-        var r = new Rect(0, Screen.height * 0.32f, Screen.width, 90);
+        var r = new Rect(0, Hud.H * 0.32f, Hud.W, 90);
         GUI.Label(new Rect(r.x + 3, r.y + 3, r.width, r.height), "GAME OVER", bigShadow);
         GUI.Label(r, "GAME OVER", big);
-        GUI.Label(new Rect(0, r.y + 100, Screen.width, 40), round == 1 ? "You survived 1 round" : $"You survived {round} rounds", small);
+        GUI.Label(new Rect(0, r.y + 100, Hud.W, 40), round == 1 ? "You survived 1 round" : $"You survived {round} rounds", small);
         var dir = ZombieDirector.Instance;
         if (dir != null)
-            GUI.Label(new Rect(0, r.y + 140, Screen.width, 40), $"Score {(PlayerPoints.Instance != null ? PlayerPoints.Instance.TotalEarned : 0)}     Kills {dir.Kills}     Headshots {dir.Headshots}     Downs {Downs}", small);
-        GUI.Label(new Rect(0, r.y + 188, Screen.width, 40), GameSettings.UsingGamepad ? "Press " + GameSettings.PadConfirmName + " to play again" : "Press R to play again", small);
+            GUI.Label(new Rect(0, r.y + 140, Hud.W, 40), $"Score {(PlayerPoints.Instance != null ? PlayerPoints.Instance.TotalEarned : 0)}     Kills {dir.Kills}     Headshots {dir.Headshots}     Downs {Downs}", small);
+        GUI.Label(new Rect(0, r.y + 188, Hud.W, 40), GameSettings.UsingGamepad ? "Press " + GameSettings.PadConfirmName + " to play again" : "Press R to play again", small);
     }
 }

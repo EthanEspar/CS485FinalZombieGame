@@ -16,7 +16,17 @@ public static class Hud
 {
     /// How much bigger than the original HUD everything is drawn.
     public static float Size = 1.15f;
-    public static float Scale => Mathf.Max(1f, Screen.height / 1080f) * Size;
+    public static float Scale
+    {
+        get
+        {
+            float s = Mathf.Max(1f, Screen.height / 1080f) * Size;
+            // a narrow window (or a tall one): shrink until both bottom corners fit side by side
+            if (Screen.width / s < MinWidth) s = Screen.width / MinWidth;
+            return Mathf.Max(0.25f, s);
+        }
+    }
+    const float MinWidth = 1150f;
     /// The HUD's own width and height (the screen's, divided by Scale). Use these instead of Screen.width / Screen.height.
     public static float W => Screen.width / Scale;
     public static float H => Screen.height / Scale;

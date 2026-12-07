@@ -1,0 +1,608 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fba83d4e8e9394697b91e46bd0b6b0f4, type: 3}
+  m_Name: ZombieGaitSet
+  m_EditorClassIdentifier: Assembly-CSharp::ZombieGaitSet
+  useGenerated: 0
+  gaits:
+  - name: Zombie_Walk_ArmsDown_01
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: ab9280a4065294910a3a7661a43ebcf8, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 6.138053
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_02
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 8e25522a5c8d14fce8392d40d957da14, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 4.71112
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_03
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 7ee77c0bae78a4faa8ab6b66e777b136, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 4.5449
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_04
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 3c98ccc6c79524a9193dda8942b6afa1, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.4947405
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_05
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: ad593ba7e175c4891b177f93cae4ea57, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.1504207
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_06
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 49b7953a935484d40aa9978005d7005d, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 4.8811193
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_07
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 83629fd8a46de4a1482e05c9e82bd3a9, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 4.9368753
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_08
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 5bdd0e2e0d10542d9ab116dcec9d7aa2, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 6.2126966
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_09
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: ec66636fb4bd54e8fb6b90f562f21aa4, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.652763
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_10
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 69d22443a2eb740ec9bbd260d5a759de, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 4.9197288
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_11
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 234834462f4424172a40c84d19ecb058, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.4710226
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_12
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 9a7269efd2997481b8a88864652cda42, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 4.7268343
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_13
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 1e9c5bc44a5ab42d69d11f1c0e69aeff, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 7.0823255
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsDown_14
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 5eacbf2726c764d6fa80f6828cebd322, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.5665936
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_01
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 4c49d6e0b4ac74f4c900b39770f80598, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.910797
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_02
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: cc15c585a0b0e490db8dd1e8f1606af6, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 6.456709
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_03
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: d26b531ab67f84a5aa1a6dfda5b2e5a1, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 7.2003355
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_04
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 853b8002688dc45df8f79416fc89e2d0, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 6.363648
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_05
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 75a291c26461a43f5afc3a931627277c, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.1109505
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_06
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 7c5f9253ac92c429ba07264e42f6b245, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.7198563
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_07
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: e6c49bce21c214af4a0b4c262ba4cca6, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.3569984
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_08
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 5252b8d1dfdbd4f808d2117b1287f057, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 6.1070204
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_09
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 5bd74842e3d66467a9bf57da06ed0c30, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.1795726
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_10
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 5b2f756f1afc246d489b99e13363a62a, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 4.8495193
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_11
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 044151e9d89c3412db8005ad385db2f6, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.2091365
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_12
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: ac5baad4235104519a789f103d7591ee, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.2242126
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_13
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: e79d46a8ce1a44936968a01740468aa6, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.501866
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_14
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 4d4a066bf941447e49e455be878d2de7, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.3249865
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_15
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 2f4ff5bd413914e03b8a9ab9982d63f7, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 5.5757046
+    handMade: 0
+    pace: []
+  - name: Zombie_Walk_ArmsUp_16
+    tier: 0
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 36e984e1b65b045de8cbd4a314214dea, type: 2}
+    groundSpeed: 17.050001
+    stepLength: 6.6864905
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_01
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: fb4c0107bd48a413388cd7b71f930673, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 7.573759
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_02
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: ef96c8e063c8b4a3e9516f1037ba1853, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.021535
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_03
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 6edac9814886a43eb99121d46ab312dc, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.158371
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_04
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: af3418abf5da646ca83fb0608087c211, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 7.787475
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_05
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: b83ad4b5c1ea247e099c3a173d4c5b1f, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.590271
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_06
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 0eec57eea251a418fa264d9df73bbfdc, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 9.423361
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_07
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 26b43a10274f04ec992fad6a4e745ad2, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.911195
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_08
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: d07754b3327794895b17ca740722f0ab, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.390681
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_09
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 05ce32062bd59498498835c0a77c1ca5, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.325001
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_10
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: b7153efd907cd4aa29483a5d79bb22e2, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 7.74743
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_11
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 7353b9581c51849bb9ae4dcd76511b44, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 9.42167
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_12
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 5f1c2f6966e504223a7d155a8e5a3373, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 7.951185
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsDown_13
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 5dd241e5a744e4af68cce7b0826ea15b, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.952913
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_01
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 23911f3f3ddc344028493235b1130326, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 9.663532
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_02
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 908afb316fde746b09d7fa5c8f1f7708, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 9.387111
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_03
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 9d3332708df9146dd93cf4d7737efc98, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 10.744935
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_04
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 26beeadbfc75f47bebbc75892d17b114, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.266646
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_05
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 17248673ec98045d2835c4e7ea86ce98, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.9145775
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_06
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 1ded0f971f77f4f03bc274b8a1f38ae5, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.167511
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_07
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: da7578e7f57b64d299c60cc1afb332a4, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.25972
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_08
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 2ad5f66c41c69421296a5518052dbc9d, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 7.989476
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_09
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 4c47fa497a21b40049af89de89d85892, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.72137
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_10
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: effbcd85a0cb84a8b8c2c6506cd020ec, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 9.852881
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_11
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: c4a3adf88497a4d739e01a5f0b6a2b15, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.122186
+    handMade: 0
+    pace: []
+  - name: Zombie_Run_ArmsUp_12
+    tier: 1
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 3f9329695cb574899b8fee716c4ede12, type: 2}
+    groundSpeed: 23.16389
+    stepLength: 8.433702
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_01
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 252ffe95d3e5d4dc08f2874c58060721, type: 2}
+    groundSpeed: 27.297222
+    stepLength: 9.313382
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_02
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: a1456c51fa5f7413e8aa000a709c6290, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 9.195416
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_03
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 354e95245d572419da8d895bbe0113db, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 8.92902
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_04
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 48e8ed311d0df4434855bb5e16989756, type: 2}
+    groundSpeed: 27.297226
+    stepLength: 8.81414
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_05
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: b7f0dc1f3995f4b7aad03d2b9d507b7a, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 11.515433
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_06
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: ba18b47c0186941a3ba1fb273bfdd1f3, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 8.631425
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_07
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: a4c7f8ec57fd04020ab423768c1ff9fb, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 11.192181
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_08
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 7789f79fad58c43778356be3531f8f6c, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 9.931095
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsDown_09
+    tier: 2
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 634512e559d6e424d832f7a3b95eb940, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 9.377465
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsUp_01
+    tier: 2
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 8d563863bb4194db39230c433d6ec649, type: 2}
+    groundSpeed: 27.297226
+    stepLength: 9.930953
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsUp_02
+    tier: 2
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 712c3937ca6bd47e1a819ad4e5ab9f57, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 8.155273
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsUp_03
+    tier: 2
+    armsUp: 1
+    clip: {fileID: 7400000, guid: c8ea34ae6a7e34a5db582f54b8405711, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 10.027251
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsUp_04
+    tier: 2
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 6bb512cfd49ce4230a69e2a3bfc54912, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 12.005396
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsUp_05
+    tier: 2
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 14a1b141f687444c6999b707ba73a94f, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 10.048891
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsUp_06
+    tier: 2
+    armsUp: 1
+    clip: {fileID: 7400000, guid: f80f9c3df16784156be9b857f1e41268, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 10.791274
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsUp_07
+    tier: 2
+    armsUp: 1
+    clip: {fileID: 7400000, guid: dfc1a8535dc2a4a2cabeafeb22ada587, type: 2}
+    groundSpeed: 27.297224
+    stepLength: 9.720635
+    handMade: 0
+    pace: []
+  - name: Zombie_Sprint_ArmsUp_08
+    tier: 2
+    armsUp: 1
+    clip: {fileID: 7400000, guid: 0cee72ec94f2640b9869017e8bfdcebe, type: 2}
+    groundSpeed: 27.297226
+    stepLength: 10.059659
+    handMade: 0
+    pace: []
+  - name: Zombie_SuperSprint_ArmsDown_01
+    tier: 3
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 4ffc5e5610c7848cb815d9f40ff6789f, type: 2}
+    groundSpeed: 34.100002
+    stepLength: 10.476908
+    handMade: 0
+    pace: []
+  - name: Zombie_SuperSprint_ArmsUp_01
+    tier: 3
+    armsUp: 1
+    clip: {fileID: 7400000, guid: f6b74894213084d1dad5703eaf31c502, type: 2}
+    groundSpeed: 34.100002
+    stepLength: 12.285549
+    handMade: 0
+    pace: []

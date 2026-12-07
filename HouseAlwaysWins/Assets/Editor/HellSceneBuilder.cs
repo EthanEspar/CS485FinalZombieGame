@@ -33,6 +33,13 @@ public static class HellSceneBuilder
     // ---- Performance (keeps a laptop cool) ----
     const float RenderScale = 0.8f;       // the 3D picture is drawn at this share of the window's size and scaled up. 1 = sharpest, lower = cooler
     const float ShadowDistance = 32f;     // metres from the camera that shadows are drawn
+    // realism pass (Dec 5). Each one can be turned back down if the frame rate suffers.
+    const bool Smaa = true;               // edge smoothing on the player's camera (cheap); false = jagged edges
+    const float FsrSharpness = 0.6f;      // the picture is scaled up from the render scale with AMD FSR and sharpened this much (0 to 1)
+    const int ShadowAtlas = 4096;         // shadow atlas for the 4 lights that cast shadows at once (2048 = blurrier shadows, a little cooler)
+    const float AoStrength = 1.0f;        // ambient occlusion: the dark contact shading where things meet the floor and walls (was 0.4)
+    const int ProbeResolution = 256;      // reflection detail on brass, chrome and glass (was 128)
+    const float DecalDensity = 1f;        // scorch marks, stains, soot and leaks (0 = none, 2 = twice as many)
 
     static readonly Color Warm = new Color(1f, 0.80f, 0.58f);       // old tungsten-style casino downlights
     static readonly Color Cool = new Color(0.84f, 0.92f, 1f);       // back-of-house fluorescents
@@ -247,6 +254,100 @@ public static class HellSceneBuilder
             { "Popcorn_Machine_Glow", (new Color(0.42f, 0.36f, 0.14f), 0f, 0.6f) },
         })
             swaps[kv.Key] = SolidMaterial(kv.Key, kv.Value.c, kv.Value.metal, kv.Value.smooth);
+        // Real surfaces for what used to be flat colour (Dec 6): FBX material -> (surface set, tint, smoothness, metres per
+        // texture repeat). The sets are Assets/Art/Textures/Surfaces/<Set>/ (tools/texture_gen/gen_surfaces.py): colour detail
+        // multiplied by the tint (so every material keeps its colour), a normal map, and metallic + smoothness. The map's UVs
+        // for these materials are 1 unit per metre (Blender text block uv_surfaces). Missing textures leave the solid colour above.
+        int surfaced = 0;
+        foreach (var kv in new Dictionary<string, (string set, Color c, float smooth, float tile)>
+        {
+            { "Slot_Body", ("PlasticGloss", new Color(0.012f, 0.012f, 0.014f), 0.8f, 0.8f) },
+            { "Slot_Panel", ("PaintWorn", new Color(0.045f, 0.045f, 0.05f), 0.65f, 0.8f) },
+            { "Slot_Chrome", ("MetalPolished", new Color(0.75f, 0.75f, 0.77f), 0.9f, 0.6f) },
+            { "Perk_Chrome", ("MetalPolished", new Color(0.8f, 0.8f, 0.82f), 0.92f, 0.6f) },
+            { "PerkBody_juggernog", ("PaintWorn", new Color(0.32f, 0.025f, 0.02f), 0.8f, 1f) },
+            { "PerkBody_speedCola", ("PaintWorn", new Color(0.025f, 0.09f, 0.32f), 0.8f, 1f) },
+            { "PerkBody_doubleTap", ("PaintWorn", new Color(0.62f, 0.3f, 0.08f), 0.8f, 1f) },
+            { "PerkBody_quickRev", ("PaintWorn", new Color(0.03f, 0.2f, 0.06f), 0.8f, 1f) },
+            { "PerkBall_juggernog", ("PlasticGloss", new Color(0.6f, 0.02f, 0.02f), 0.9f, 0.3f) },
+            { "PerkBall_speedCola", ("PlasticGloss", new Color(0.03f, 0.15f, 0.7f), 0.9f, 0.3f) },
+            { "PerkBall_doubleTap", ("PlasticGloss", new Color(0.6f, 0.02f, 0.02f), 0.9f, 0.3f) },
+            { "PerkBall_quickRev", ("PlasticGloss", new Color(0.05f, 0.5f, 0.1f), 0.9f, 0.3f) },
+            { "BJ_Body", ("PlasticGloss", new Color(0.015f, 0.013f, 0.013f), 0.75f, 0.8f) },
+            { "Lever_Red", ("PlasticGloss", new Color(0.7f, 0.03f, 0.025f), 0.9f, 0.3f) },
+            { "BJ_Wood", ("WoodVarnish", new Color(0.16f, 0.05f, 0.025f), 0.75f, 1.2f) },
+            { "BJ_Rail", ("Leather", new Color(0.02f, 0.018f, 0.017f), 0.5f, 0.4f) },
+            { "BJ_Brass", ("MetalPolished", new Color(0.85f, 0.62f, 0.28f), 0.85f, 0.5f) },
+            { "BJ_SeatRed", ("Leather", new Color(0.28f, 0.02f, 0.02f), 0.6f, 0.4f) },
+            { "BJ_Seat", ("Leather", new Color(0.03f, 0.025f, 0.025f), 0.55f, 0.4f) },
+            { "Bar_Iron", ("PaintWorn", new Color(0.03f, 0.03f, 0.032f), 0.5f, 1f) },
+            { "Bar_ShadeRed", ("PaintWorn", new Color(0.42f, 0.02f, 0.02f), 0.75f, 0.6f) },
+            { "Rope_Velvet", ("Fabric", new Color(0.36f, 0.015f, 0.02f), 0.25f, 0.3f) },
+            { "Fluoro_Housing", ("PaintWorn", new Color(0.55f, 0.55f, 0.52f), 0.5f, 1f) },
+            { "Forklift_Orange", ("PaintWorn", new Color(0.62f, 0.2f, 0.02f), 0.55f, 1f) },
+            { "Jack_Yellow", ("PaintWorn", new Color(0.75f, 0.55f, 0.02f), 0.55f, 1f) },
+            { "Rubber_Black", ("Rubber", new Color(0.02f, 0.02f, 0.02f), 0.25f, 0.4f) },
+            { "Steel_Bare", ("MetalBrushed", new Color(0.62f, 0.62f, 0.63f), 0.7f, 0.8f) },
+            { "Boiler_Blue", ("PaintWorn", new Color(0.04f, 0.1f, 0.3f), 0.55f, 1.2f) },
+            { "Tank_White", ("PaintWorn", new Color(0.7f, 0.69f, 0.65f), 0.5f, 1.2f) },
+            { "Pipe_Insulated", ("MetalBrushed", new Color(0.6f, 0.6f, 0.62f), 0.6f, 0.8f) },
+            { "Valve_Red", ("PaintWorn", new Color(0.55f, 0.05f, 0.04f), 0.55f, 0.6f) },
+            { "Galv_Duct", ("MetalBrushed", new Color(0.5f, 0.51f, 0.52f), 0.55f, 1f) },
+            { "Toolbox_Red", ("PaintWorn", new Color(0.5f, 0.04f, 0.03f), 0.6f, 0.6f) },
+            { "Bin_Red", ("PlasticGloss", new Color(0.55f, 0.06f, 0.04f), 0.45f, 0.8f) },
+            { "Bin_Grey", ("PaintWorn", new Color(0.28f, 0.29f, 0.3f), 0.45f, 1f) },
+            { "Tool_Yellow", ("PlasticGloss", new Color(0.75f, 0.55f, 0.05f), 0.55f, 0.4f) },
+            { "Tool_Blue", ("PlasticGloss", new Color(0.05f, 0.18f, 0.45f), 0.55f, 0.4f) },
+            { "Elevator_Metal", ("PaintWorn", new Color(0.1f, 0.11f, 0.12f), 0.55f, 1f) },
+            { "Perk_Dark", ("PlasticGloss", new Color(0.014f, 0.014f, 0.016f), 0.85f, 0.8f) },
+            { "Perk_Shell", ("MetalBrushed", new Color(0.58f, 0.59f, 0.62f), 0.7f, 0.8f) },
+            { "Basalt_Rock", ("Rock", new Color(0.183f, 0.16f, 0.152f), 0.15f, 3f) },
+            { "Boiler_Iron", ("IronCast", new Color(0.381f, 0.366f, 0.349f), 0.5f, 1f) },
+            { "Brass", ("MetalPolished", new Color(0.906f, 0.798f, 0.485f), 0.85f, 0.5f) },
+            { "Brick_Red", ("Brick", new Color(1f, 1f, 1f), 0.35f, 2f) },
+            { "Ceiling_Concrete", ("Concrete", new Color(0.506f, 0.496f, 0.485f), 0.15f, 3f) },
+            { "Ceiling_Ornate", ("Plaster", new Color(0.437f, 0.206f, 0.206f), 0.3f, 2.5f) },
+            { "Ceiling_Theater", ("Plaster", new Color(0.293f, 0.221f, 0.235f), 0.2f, 2.5f) },
+            { "Char_Black", ("Rock", new Color(0.143f, 0.123f, 0.112f), 0.05f, 2f) },
+            { "Coal_Black", ("Rock", new Color(0.19f, 0.19f, 0.19f), 0.15f, 1f) },
+            { "Coat_Fabric", ("Fabric", new Color(0.381f, 0.349f, 0.349f), 0.2f, 0.4f) },
+            { "Concrete_Sidewalk", ("Concrete", new Color(0.68f, 0.665f, 0.65f), 0.2f, 3f) },
+            { "Curb_Red", ("Concrete", new Color(0.767f, 0.272f, 0.248f), 0.25f, 2f) },
+            { "Cushion_Red", ("Fabric", new Color(0.626f, 0.221f, 0.248f), 0.35f, 0.4f) },
+            { "Debris_Brass", ("MetalPolished", new Color(0.798f, 0.68f, 0.41f), 0.75f, 0.5f) },
+            { "Door_Frame_Mahogany", ("WoodVarnish", new Color(0.485f, 0.313f, 0.248f), 0.6f, 1.2f) },
+            { "Door_Leaf_DarkWood", ("WoodVarnish", new Color(0.396f, 0.248f, 0.206f), 0.55f, 1.2f) },
+            { "Door_Leather_Red", ("Leather", new Color(0.65f, 0.19f, 0.221f), 0.5f, 0.5f) },
+            { "Drive_Asphalt", ("Asphalt", new Color(0.293f, 0.293f, 0.313f), 0.2f, 3f) },
+            { "Elevator_Shaft_Concrete", ("Concrete", new Color(0.485f, 0.485f, 0.496f), 0.2f, 3f) },
+            { "Felt_PoolTable_Green", ("Fabric", new Color(0.248f, 0.584f, 0.381f), 0.1f, 0.4f) },
+            { "Hazard_Yellow", ("PaintWorn", new Color(0.931f, 0.827f, 0.248f), 0.45f, 1f) },
+            { "Hell_Ground_Rock", ("Rock", new Color(0.272f, 0.19f, 0.19f), 0.2f, 5f) },
+            { "Interior_Wall_Dark", ("Plaster", new Color(0.437f, 0.41f, 0.437f), 0.2f, 2.5f) },
+            { "Light_Trim_Gold", ("MetalPolished", new Color(0.881f, 0.767f, 0.485f), 0.85f, 0.5f) },
+            { "Marble_Floor", ("Marble", new Color(0.865f, 0.843f, 0.815f), 0.75f, 2.5f) },
+            { "Metal_Panel", ("PaintWorn", new Color(0.461f, 0.485f, 0.461f), 0.5f, 1f) },
+            { "Porcelain", ("PlasticGloss", new Color(0.964f, 0.964f, 0.955f), 0.9f, 0.5f) },
+            { "Rebar_Rust", ("IronCast", new Color(0.566f, 0.366f, 0.248f), 0.35f, 0.5f) },
+            { "Scenery_Flat_Paint", ("Plaster", new Color(0.626f, 0.566f, 0.701f), 0.2f, 2f) },
+            { "Showroom_Pillar_Gold", ("MetalPolished", new Color(0.767f, 0.68f, 0.424f), 0.75f, 0.6f) },
+            { "Sign_Panel_Dark", ("PaintWorn", new Color(0.248f, 0.221f, 0.248f), 0.3f, 1f) },
+            { "Slot_Cabinet_Black", ("PlasticGloss", new Color(0.248f, 0.221f, 0.248f), 0.7f, 0.8f) },
+            { "Speakeasy_Wallpaper_Green", ("Plaster", new Color(0.272f, 0.437f, 0.349f), 0.25f, 1.5f) },
+            { "Stainless_Steel", ("MetalBrushed", new Color(0.809f, 0.815f, 0.821f), 0.8f, 0.8f) },
+            { "Stairwell_Concrete", ("Concrete", new Color(0.584f, 0.584f, 0.584f), 0.2f, 3f) },
+            { "Stall_Panel", ("PaintWorn", new Color(0.584f, 0.381f, 0.349f), 0.55f, 1f) },
+            { "Stucco_Warm", ("Plaster", new Color(0.767f, 0.634f, 0.527f), 0.15f, 2f) },
+            { "Tile_Bathroom_Wall", ("Tile", new Color(0.485f, 0.601f, 0.584f), 0.75f, 1.2f) },
+            { "Tile_Kitchen_Wall", ("Tile", new Color(0.881f, 0.87f, 0.832f), 0.7f, 1.2f) },
+            { "Velvet_Red", ("Fabric", new Color(0.584f, 0.152f, 0.221f), 0.2f, 0.4f) },
+            { "Wood_Weathered", ("WoodVarnish", new Color(0.634f, 0.601f, 0.566f), 0.15f, 1.2f) },
+            { "Zombie_Room_Wall", ("Plaster", new Color(0.381f, 0.293f, 0.272f), 0.15f, 2.5f) },
+        })
+        {
+            var m = DetailMaterial(kv.Key, kv.Value.set, kv.Value.c, kv.Value.smooth, kv.Value.tile);
+            if (m != null) { swaps[kv.Key] = m; surfaced++; }
+        }
         // things that are lit from inside. Fixtures and signs sit a little over the bloom threshold so they read as
         // light sources; everything else stays under it.
         foreach (var kv in new Dictionary<string, (Color c, float glow)>
@@ -274,6 +375,15 @@ public static class HellSceneBuilder
             { "PerkLED_quickRev", (new Color(0.28f, 1f, 0.44f), 1.6f) },
         })
             swaps[kv.Key] = GlowMaterial(kv.Key, kv.Value.c, kv.Value.glow);
+        // The glass of the big ceiling lights is frosted: brighter where the tubes sit behind it, darker at the frame.
+        var lens = Tex(TexRoot + "LightLens/LightLens_Emission.png");
+        if (lens != null)
+        {
+            var glass = swaps["LightPanel_Warm"];
+            glass.SetTexture("_EmissionMap", lens);
+            glass.SetTexture("_BaseMap", lens);
+            EditorUtility.SetDirty(glass);
+        }
         int swapped = 0;
         foreach (var t in all)
         {
@@ -352,7 +462,7 @@ public static class HellSceneBuilder
         MapChangeWatcher.MarkDone(MapChangeWatcher.BuilderKey);
         string warn = clipLayer < 0 ? "  (No 'PlayerClip' layer found - add it in Tags and Layers and run again.)" : "";
         if (lava == null) warn += "  (Lava textures in Assets/Art/Textures/Lava were not found.)";
-        Debug.Log($"[HellSceneBuilder] {swaps.Count} textured materials built: {string.Join(", ", swaps.Keys)}");
+        Debug.Log($"[HellSceneBuilder] {swaps.Count} materials built ({surfaced} with real surfaces): {string.Join(", ", swaps.Keys)}");
         Debug.Log($"[HellSceneBuilder] {lights} lights ({faulty} faulty, {dead} dead fixtures left dark), {stutter} stuttering screens and signs, {fx} particle effects, {clips} clip objects, {swapped} textured meshes set up.{warn}");
     }
 
@@ -384,6 +494,33 @@ public static class HellSceneBuilder
         mat.SetColor("_BaseColor", color);
         mat.SetFloat("_Metallic", metallic);
         mat.SetFloat("_Smoothness", smoothness);
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    static Material DetailMaterial(string name, string set, Color tint, float smoothness, float metresPerTile)
+    {
+        string dir = TexRoot + "Surfaces/" + set + "/" + set;
+        var baseMap = Tex(dir + "_BaseColor.png");
+        var nrm = Tex(dir + "_Normal.png", normal: true);
+        var ms = Tex(dir + "_MetallicSmoothness.png", linear: true);
+        if (baseMap == null || nrm == null || ms == null) return null;
+        string path = GenFolder + "/M_" + name + ".mat";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null) { mat = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(mat, path); }
+        mat.shader = Shader.Find("Universal Render Pipeline/Lit");
+        mat.SetTexture("_BaseMap", baseMap);
+        mat.SetColor("_BaseColor", tint);
+        mat.SetTextureScale("_BaseMap", Vector2.one / Mathf.Max(0.05f, metresPerTile));   // one scale drives every map
+        mat.SetTextureOffset("_BaseMap", Vector2.zero);
+        mat.SetTexture("_BumpMap", nrm); mat.SetFloat("_BumpScale", 1f); mat.EnableKeyword("_NORMALMAP");
+        mat.SetTexture("_MetallicGlossMap", ms); mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+        mat.SetFloat("_SmoothnessTextureChannel", 0f);   // smoothness from the metallic map's alpha
+        mat.SetFloat("_Metallic", 0f);
+        mat.SetFloat("_Smoothness", smoothness);         // URP multiplies the map's alpha by this
+        mat.SetColor("_EmissionColor", Color.black); mat.DisableKeyword("_EMISSION");
+        mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+        mat.enableInstancing = true;
         EditorUtility.SetDirty(mat);
         return mat;
     }
@@ -746,6 +883,8 @@ public static class HellSceneBuilder
             var data = c.GetUniversalAdditionalCameraData();
             data.renderPostProcessing = true;
             data.renderShadows = true;
+            data.antialiasing = Smaa ? AntialiasingMode.SubpixelMorphologicalAntiAliasing : AntialiasingMode.None;
+            data.antialiasingQuality = AntialiasingQuality.High;
             EditorUtility.SetDirty(data); EditorUtility.SetDirty(c);
         }
 
@@ -779,6 +918,7 @@ public static class HellSceneBuilder
 
         BuildReflectionProbes();
         TuneRenderPipeline();
+        BuildDecals();
     }
 
     // Assets/Art/Textures/Sky/HellSky_Panorama.jpg -> a Skybox/Panoramic material
@@ -844,10 +984,10 @@ public static class HellSceneBuilder
             probe.mode = ReflectionProbeMode.Realtime;
             probe.refreshMode = ReflectionProbeRefreshMode.OnAwake;
             probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
-            probe.resolution = 128; probe.hdr = true;
+            probe.resolution = ProbeResolution; probe.hdr = true;
             probe.size = new Vector3(r.size.x, r.size.z, r.size.y);
             probe.blendDistance = 2f; probe.nearClipPlane = 0.3f; probe.farClipPlane = 60f;
-            probe.boxProjection = false; probe.intensity = 1f;
+            probe.boxProjection = true; probe.intensity = 1f;        // reflections line up with the room's walls instead of floating
         }
         if (!QualitySettings.realtimeReflectionProbes) QualitySettings.realtimeReflectionProbes = true;
     }
@@ -868,11 +1008,15 @@ public static class HellSceneBuilder
         // Unity's own advice for a cooler-running URP project: a smaller shadow atlas, a shorter shadow distance,
         // cheaper soft shadows, one shadow cascade for the (dim) sun, and a render scale under 1.
         // AreaCuller limits how many lights cast shadows at once, so the smaller atlas still gives each a decent share.
-        Set("m_AdditionalLightsShadowmapResolution", 2048);
+        Set("m_AdditionalLightsShadowmapResolution", ShadowAtlas);
         Set("m_MainLightShadowmapResolution", 1024);
         Set("m_ShadowCascadeCount", 1);
-        Set("m_SoftShadowQuality", 1);                       // Low
-        Set("m_MSAA", 1);                                    // off
+        Set("m_SoftShadowQuality", 2);                       // Medium: softer, less blocky shadow edges
+        Set("m_MSAA", 1);                                    // off (SMAA on the camera does the edges for much less)
+        Set("m_ColorGradingMode", 1);                        // high dynamic range: lava and lamps roll off to colour, not flat white
+        Set("m_UpscalingFilter", 3);                         // FSR: sharper than plain stretching when the render scale is under 1
+        SetB("m_FsrOverrideSharpness", true);
+        SetF("m_FsrSharpness", Mathf.Clamp01(FsrSharpness));
         SetF("m_ShadowDistance", ShadowDistance);
         SetF("m_RenderScale", Mathf.Clamp(RenderScale, 0.5f, 1f));
         so.ApplyModifiedProperties();
@@ -883,6 +1027,7 @@ public static class HellSceneBuilder
         {
             var data = list.GetArrayElementAtIndex(i).objectReferenceValue as ScriptableRendererData;
             if (data == null) continue;
+            EnsureDecalFeature(data);
             foreach (var f in data.rendererFeatures)
             {
                 if (f == null || f.GetType().Name != "ScreenSpaceAmbientOcclusion") continue;
@@ -892,10 +1037,182 @@ public static class HellSceneBuilder
                 var down = fso.FindProperty("m_Settings.Downsample"); if (down != null) down.boolValue = true;
                 var samples = fso.FindProperty("m_Settings.Samples"); if (samples != null) samples.intValue = 2;         // Low
                 var blur = fso.FindProperty("m_Settings.BlurQuality"); if (blur != null) blur.intValue = 2;               // Low
+                // strong enough to see: with almost no ambient light, occlusion only shows if it also darkens direct light
+                var ao = fso.FindProperty("m_Settings.Intensity"); if (ao != null) ao.floatValue = AoStrength;
+                var rad = fso.FindProperty("m_Settings.Radius"); if (rad != null) rad.floatValue = 0.5f;
+                var direct = fso.FindProperty("m_Settings.DirectLightingStrength"); if (direct != null) direct.floatValue = 0.55f;
                 fso.ApplyModifiedProperties();
                 EditorUtility.SetDirty(f); EditorUtility.SetDirty(data);
             }
         }
+    }
+
+    // The URP Decal feature on the renderer (screen-space: no extra depth pass on top of the one ambient occlusion already uses).
+    static void EnsureDecalFeature(ScriptableRendererData data)
+    {
+        DecalRendererFeature feat = null;
+        foreach (var f in data.rendererFeatures) if (f is DecalRendererFeature d) feat = d;
+        if (feat == null)
+        {
+            feat = ScriptableObject.CreateInstance<DecalRendererFeature>();
+            feat.name = "Decals";
+            AssetDatabase.AddObjectToAsset(feat, data);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feat, out string _, out long id);
+            var dso = new SerializedObject(data);
+            var feats = dso.FindProperty("m_RendererFeatures");
+            feats.arraySize++; feats.GetArrayElementAtIndex(feats.arraySize - 1).objectReferenceValue = feat;
+            var map = dso.FindProperty("m_RendererFeatureMap");
+            map.arraySize++; map.GetArrayElementAtIndex(map.arraySize - 1).longValue = id;
+            dso.ApplyModifiedProperties();
+        }
+        var fso = new SerializedObject(feat);
+        fso.FindProperty("m_Settings.technique").intValue = 2;                       // Automatic, DBuffer, ScreenSpace
+        fso.FindProperty("m_Settings.maxDrawDistance").floatValue = 40f;
+        fso.FindProperty("m_Settings.screenSpaceSettings.normalBlend").intValue = 0; // Low
+        fso.ApplyModifiedProperties();
+        if (!feat.isActive) feat.SetActive(true);
+        data.SetDirty();
+        EditorUtility.SetDirty(feat); EditorUtility.SetDirty(data);
+    }
+
+    // Assets/Art/Textures/Decals/<name>.png (made by tools/texture_gen/gen_decals.py) -> a decal material
+    static Material DecalMaterial(string texName)
+    {
+        string tp = TexRoot + "Decals/" + texName + ".png";
+        var imp = AssetImporter.GetAtPath(tp) as TextureImporter;
+        if (imp == null) return null;
+        if (!imp.alphaIsTransparency || imp.wrapMode != TextureWrapMode.Clamp || imp.maxTextureSize != 2048 || !imp.sRGBTexture)
+        {
+            imp.alphaIsTransparency = true; imp.wrapMode = TextureWrapMode.Clamp; imp.maxTextureSize = 2048;
+            imp.sRGBTexture = true; imp.mipmapEnabled = true;
+            imp.SaveAndReimport();
+        }
+        var sh = Shader.Find("Shader Graphs/Decal");
+        if (sh == null) return null;
+        string path = GenFolder + "/M_" + texName + ".mat";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, path); }
+        mat.shader = sh;
+        mat.SetTexture("Base_Map", AssetDatabase.LoadAssetAtPath<Texture2D>(tp));
+        mat.SetFloat("Normal_Blend", 0f);           // colour only: keep the surface's own bumps
+        mat.enableInstancing = true;
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    // Wear and tear projected onto the map: scorch under every fire and soot up the wall behind it, old spills, blood and
+    // grime scattered over the walkable floor, and water leaks running down from the ceilings. Same places every run.
+    static void BuildDecals()
+    {
+        var old = GameObject.Find("GEN_Decals");
+        if (old != null) Object.DestroyImmediate(old);
+        if (Mathf.Approximately(DecalDensity, 0f)) return;
+        var floorMat = DecalMaterial("Decal_Floor_Atlas");
+        var wallMat = DecalMaterial("Decal_Wall_Atlas");
+        if (floorMat == null || wallMat == null) { Debug.LogWarning("[HellSceneBuilder] Decal textures in " + TexRoot + "Decals were not found: no decals."); return; }
+        var root = new GameObject("GEN_Decals");
+        var rnd = new System.Random(1205);
+        float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+        int mask = ~LayerMask.GetMask("Player", "PlayerClip", "Projectile", "Interact", "Ignore Raycast", "UI", "TransparentFX");
+        var placed = new List<Vector3>();
+        bool Clear(Vector3 p, float d) { foreach (var q in placed) if ((q - p).sqrMagnitude < d * d) return false; return true; }
+        Vector2 Tile(int i) => new Vector2((i % 2) * 0.5f, i < 2 ? 0.5f : 0f);       // floor atlas: 0 scorch, 1 spill, 2 blood, 3 grime
+        Quaternion Down() => Quaternion.LookRotation(Vector3.down, Quaternion.Euler(0f, R(0f, 360f), 0f) * Vector3.forward);
+        void Make(string name, Material m, Vector3 pos, Quaternion rot, Vector3 size, Vector2 uvScale, Vector2 uvBias, float fade)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(root.transform, false);
+            go.transform.SetPositionAndRotation(pos, rot);
+            var d = go.AddComponent<DecalProjector>();
+            d.material = m; d.size = size; d.pivot = Vector3.zero;
+            d.uvScale = uvScale; d.uvBias = uvBias; d.fadeFactor = fade;
+            d.drawDistance = 30f; d.fadeScale = 0.85f;
+            d.startAngleFade = 35f; d.endAngleFade = 65f;    // only surfaces facing the projector: no smears down the sides of props
+        }
+        bool IsWall(RaycastHit h) => Mathf.Abs(h.normal.y) < 0.25f && h.collider.name.Contains("Wall");
+        int scorch = 0, soot = 0, stains = 0, leaks = 0;
+
+        // 1. under and behind every fire
+        foreach (var t in Object.FindObjectsByType<Transform>())
+        {
+            if (!t.name.StartsWith("FX_Fire")) continue;
+            var hits = Physics.RaycastAll(t.position + Vector3.up * 0.6f, Vector3.down, 3f, mask, QueryTriggerInteraction.Ignore);
+            if (hits.Length == 0) continue;
+            var floor = hits[0];
+            foreach (var h in hits) if (h.point.y < floor.point.y) floor = h;           // the floor, not the rubble the fire sits on
+            float s = R(2.4f, 3.4f);
+            Make("Scorch_" + t.name, floorMat, floor.point, Down(), new Vector3(s, s, 0.8f), new Vector2(0.5f, 0.5f), Tile(0), R(0.85f, 1f));
+            placed.Add(floor.point); scorch++;
+            RaycastHit best = default; float bestD = 2.4f; bool found = false;
+            for (int k = 0; k < 12; k++)
+            {
+                var dir = Quaternion.Euler(0f, k * 30f, 0f) * Vector3.forward;
+                if (Physics.Raycast(floor.point + Vector3.up * 1.2f, dir, out var w, bestD, mask, QueryTriggerInteraction.Ignore) && IsWall(w))
+                { best = w; bestD = w.distance; found = true; }
+            }
+            if (!found) continue;
+            float hgt = R(3f, 4f), wdt = R(1.5f, 2.1f);
+            var n = new Vector3(best.normal.x, 0f, best.normal.z).normalized;
+            Make("Soot_" + t.name, wallMat, new Vector3(best.point.x, floor.point.y + hgt * 0.5f - 0.15f, best.point.z), Quaternion.LookRotation(-n, Vector3.up),
+                 new Vector3(wdt, hgt, 0.5f), new Vector2(0.5f, 1f), Vector2.zero, R(0.8f, 1f));
+            soot++;
+        }
+
+        // 2. stains on the walkable floor, spread by area
+        var tri = UnityEngine.AI.NavMesh.CalculateTriangulation();
+        int triCount = tri.indices.Length / 3;
+        if (triCount > 0)
+        {
+            var cum = new float[triCount]; float total = 0f;
+            for (int i = 0; i < triCount; i++)
+            {
+                Vector3 a = tri.vertices[tri.indices[3 * i]], b = tri.vertices[tri.indices[3 * i + 1]], c = tri.vertices[tri.indices[3 * i + 2]];
+                total += Vector3.Cross(b - a, c - a).magnitude * 0.5f; cum[i] = total;
+            }
+            Vector3 OnNavMesh()
+            {
+                int i = System.Array.BinarySearch(cum, R(0f, total)); if (i < 0) i = ~i; i = Mathf.Min(i, triCount - 1);
+                Vector3 a = tri.vertices[tri.indices[3 * i]], b = tri.vertices[tri.indices[3 * i + 1]], c = tri.vertices[tri.indices[3 * i + 2]];
+                float u = R(0f, 1f), v = R(0f, 1f); if (u + v > 1f) { u = 1f - u; v = 1f - v; }
+                return a + (b - a) * u + (c - a) * v;
+            }
+            int want = Mathf.RoundToInt(total / 45f * DecalDensity);
+            for (int tries = 0; stains < want && tries < want * 8; tries++)
+            {
+                var p = OnNavMesh();
+                if (!Clear(p, 2.5f)) continue;
+                if (!Physics.Raycast(p + Vector3.up * 0.5f, Vector3.down, out var hit, 1.5f, mask, QueryTriggerInteraction.Ignore) || hit.normal.y < 0.9f) continue;
+                if (!Physics.Raycast(p + Vector3.up * 0.5f, Vector3.up, 15f, mask, QueryTriggerInteraction.Ignore)) continue;   // indoors only (the NavMesh also covers roofs)
+                float roll = R(0f, 1f); int tile = roll < 0.4f ? 3 : roll < 0.72f ? 1 : 2;
+                float s = tile == 3 ? R(1.6f, 2.6f) : tile == 1 ? R(1.4f, 2.6f) : R(1.4f, 2.4f);
+                Make((tile == 3 ? "Grime_" : tile == 1 ? "Spill_" : "Blood_") + stains, floorMat, hit.point, Down(), new Vector3(s, s, 0.6f),
+                     new Vector2(0.5f, 0.5f), Tile(tile), tile == 3 ? R(0.45f, 0.75f) : R(0.7f, 0.95f));
+                placed.Add(p); stains++;
+            }
+
+            // 3. leaks running down the walls from the ceiling
+            int wantLeaks = Mathf.RoundToInt(total / 90f * DecalDensity);
+            for (int tries = 0; leaks < wantLeaks && tries < wantLeaks * 12; tries++)
+            {
+                var p = OnNavMesh();
+                var dir = Quaternion.Euler(0f, R(0f, 360f), 0f) * Vector3.forward;
+                if (!Physics.Raycast(p + Vector3.up * 1.5f, dir, out var w, 6f, mask, QueryTriggerInteraction.Ignore) || !IsWall(w)) continue;
+                var n = new Vector3(w.normal.x, 0f, w.normal.z).normalized;
+                var off = w.point + n * 0.3f;
+                if (!Physics.Raycast(off, Vector3.up, out var ceil, 12f, mask, QueryTriggerInteraction.Ignore)) continue;
+                float floorY = Physics.Raycast(off, Vector3.down, out var fl, 4f, mask, QueryTriggerInteraction.Ignore) ? fl.point.y : p.y;
+                float room = ceil.point.y - floorY;
+                if (room < 2.4f) continue;
+                float hgt = Mathf.Min(R(2.2f, 3.4f), room - 0.3f), wdt = R(0.9f, 1.6f);
+                var c = new Vector3(w.point.x, ceil.point.y - hgt * 0.5f - 0.02f, w.point.z);
+                if (!Clear(c, 3f)) continue;
+                Make("Leak_" + leaks, wallMat, c, Quaternion.LookRotation(-n, Vector3.up), new Vector3(wdt, hgt, 0.4f),
+                     new Vector2(0.5f, 1f), new Vector2(0.5f, 0f), R(0.6f, 0.95f));
+                placed.Add(c); leaks++;
+            }
+        }
+        Debug.Log($"[HellSceneBuilder] Decals: {scorch} scorch marks, {soot} soot plumes, {stains} floor stains, {leaks} leaks.");
     }
 
     static T Get<T>(VolumeProfile p) where T : VolumeComponent

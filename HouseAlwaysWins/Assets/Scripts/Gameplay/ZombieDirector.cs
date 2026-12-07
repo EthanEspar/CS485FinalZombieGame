@@ -11,8 +11,8 @@ using UnityEngine.InputSystem;
     - In the Showroom there are floor spawns instead of barriers (the map's own, plus one in each corner added by
       ShowroomExtras); those are only used while the player isn't looking at them.
     - A zombie left several rooms behind is taken away and comes out of a barrier near the player instead.
-    - The elevator shaft has a barrier on each floor, behind the car. Those are only used while the player is in the car
-      and it is stopped on that floor; their zombies climb straight into the car.
+    - The elevator shaft has a barrier on each floor, behind the car. Those are used while the car is stopped on that
+      floor and the player is in it or near the elevator's doors; their zombies climb into the car and come out of it.
     - While the player is in the elevator, "where the player is" means the elevator doorway on the floor the car
       is at (or is heading to), because the car itself has no NavMesh.
    Round sizes and zombie health: 6 zombies in round 1 and 18% more each round;
@@ -135,6 +135,8 @@ public class ZombieDirector : MonoBehaviour
     public int PlayerRoom { get; private set; } = -1;
     /// True while the player is standing in the elevator car.
     public bool PlayerInElevator { get; private set; }
+    [Tooltip("The two barriers in the elevator shaft are used while the player is in the car, or within this walk (metres) of the elevator's doors on that floor.")]
+    public float elevatorBarrierRange = 18f;
     public IReadOnlyList<CasinoZombie> Zombies => _alive;
 
     public int ZombiesInRound(int round) => Mathf.Max(1, Mathf.RoundToInt(firstRoundZombies * Mathf.Pow(1f + roundGrowth, round - 1)));
@@ -341,7 +343,7 @@ public class ZombieDirector : MonoBehaviour
 
     // A zombie taken away without a kill has to be spawned again. A boss comes back as the boss, at once.
     // It comes back as the same kind with the health it had left: leaving a wounded zombie behind doesn't heal it.
-    struct Returning { public CasinoZombie.Kind kind; public float health; }
+    struct Returning { public CasinoZombie.Kind kind; public float health; public ZombieGaitSet.Tier tier; }
     readonly List<Returning> _returning = new List<Returning>();
     float _bossHealthLeft = -1f;
     void Requeue(CasinoZombie z)
@@ -350,7 +352,7 @@ public class ZombieDirector : MonoBehaviour
         var body = z.GetComponent<ZombieStandIn>();
         float left = body != null ? body.CurrentHealth : -1f;
         if (z.kind == CasinoZombie.Kind.Boss) { _bossPending = true; _bossAfter = 0; _bossHealthLeft = left; }
-        else if (left > 0f) _returning.Add(new Returning { kind = z.kind, health = left });
+        else if (left > 0f) _returning.Add(new Returning { kind = z.kind, health = left, tier = z.tier });
     }
 
     // The player's spot on the NavMesh. In the elevator car (which has no NavMesh) it is the doorway on the floor
@@ -400,8 +402,8 @@ public class ZombieDirector : MonoBehaviour
                 if (b == null || b.spawnPoint == null) continue;
                 if (b.InElevator)
                 {
-                    // the two barriers in the elevator shaft: only while the player is in the car and it is stopped on that floor
-                    if (PlayerInElevator && b.CarHere) _found.Add(new Spawn { barrier = b, len = 2f, hops = 0 });
+                    float walk = ElevatorBarrierWalk(b);
+                    if (walk >= 0f) _found.Add(new Spawn { barrier = b, len = walk, hops = 0 });
                     continue;
                 }
                 int hops = HopsFromPlayer(RoomOf(b));
@@ -440,6 +442,30 @@ public class ZombieDirector : MonoBehaviour
         spawningFromNow = names.Length > 0 ? names.ToString() : "(nothing in reach)";
     }
 
+    // The two barriers in the elevator shaft. They are in use while the car is stopped on their floor (the car is the
+    // room they open into) and the player is in the car or near the elevator's doors on that floor: their zombies climb
+    // into the car and walk out through its doors. Returns how far those zombies have to go, or -1 when not in use.
+    BuyableDebris _liftDebris; bool _lookedForLiftDebris;
+    float ElevatorBarrierWalk(ZombieBarrier b)
+    {
+        if (!b.CarHere) return -1f;
+        if (PlayerInElevator) return 2f;
+        // not while the rubble in front of the elevator is still there: the car is out of reach and out of sight
+        if (!_lookedForLiftDebris)
+        {
+            _lookedForLiftDebris = true;
+            foreach (var d in FindObjectsByType<BuyableDebris>(FindObjectsInactive.Include))
+                if (d.name.Contains("Elevator")) { _liftDebris = d; break; }
+        }
+        if (_liftDebris != null && !_liftDebris.IsCleared) return -1f;
+        var lift = ElevatorController.Instance;
+        if (lift == null || lift.IsBusy || !_hasNavPoint) return -1f;
+        if (!lift.DoorPoints(b.elevatorStop == ZombieBarrier.ElevatorStop.Top, out var outside, out _)) return -1f;
+        if (!NavMesh.SamplePosition(outside, out var landing, 2f, NavMesh.AllAreas)) return -1f;
+        float len = RouteLength(landing.position, _navPoint);
+        return len >= 0f && len <= elevatorBarrierRange ? len + 4f : -1f;
+    }
+
     // Zombies the player has left behind are taken away and spawned again near the player:
     //  - one that is several rooms back with a long walk ahead of it (or none at all), once the player can't see it
     //  - one still heading for, or tearing at, a barrier that is now several rooms from the player
@@ -458,7 +484,7 @@ public class ZombieDirector : MonoBehaviour
                 lost = len < 0f;
                 far = (lost || len > farRouteLength) && HopsFromPlayer(RoomMap.RoomAt(z.Feet + Vector3.up * 0.9f)) > nearHops;
             }
-            else if (z.barrier != null && z.barrier.InElevator) far = !(PlayerInElevator && z.barrier.CarHere);     // the car left, or the player got out
+            else if (z.barrier != null && z.barrier.InElevator) far = ElevatorBarrierWalk(z.barrier) < 0f;     // the car left, or the player went away
             else far = z.barrier != null && HopsFromPlayer(RoomOf(z.barrier)) > nearHops;
 
             if (!lost) z.lostSince = 0f; else if (z.lostSince <= 0f) z.lostSince = Time.time;
@@ -525,15 +551,16 @@ public class ZombieDirector : MonoBehaviour
         bool bossNow = _bossPending && _spawnedInRound >= _bossAfter;
         // zombies that were taken away come back first, as they were
         float healthLeft = -1f;
-        CasinoZombie.Kind kind;
+        CasinoZombie.Kind kind; ZombieGaitSet.Tier? tier = null;
         if (bossNow) { kind = CasinoZombie.Kind.Boss; healthLeft = _bossHealthLeft; _bossHealthLeft = -1f; }
-        else if (_returning.Count > 0) { kind = _returning[0].kind; healthLeft = _returning[0].health; _returning.RemoveAt(0); }
+        else if (_returning.Count > 0) { kind = _returning[0].kind; healthLeft = _returning[0].health; tier = _returning[0].tier; _returning.RemoveAt(0); }
         else kind = PickKind();
         var go = MakeZombie(kind, at);
         if (healthLeft > 0f) { var body = go.GetComponent<ZombieStandIn>(); if (body != null) body.RestoreHealth(healthLeft); }
         var z = go.GetComponent<CasinoZombie>();
         if (z == null) z = go.AddComponent<CasinoZombie>();
         z.Init(kind, pickB, player, playerSpeed, zombieSpeed, stuckSeconds);
+        z.SetTier(tier ?? PickTier(kind));
         _alive.Add(z);
         _spawnedInRound++;
         if (bossNow) BossArrives();
@@ -555,6 +582,34 @@ public class ZombieDirector : MonoBehaviour
         int n = 0;
         foreach (var z in _alive) if (z != null && z.barrier == b && z.state != CasinoZombie.State.Chasing) n++;
         return n;
+    }
+
+    [Header("Speed tiers (Black Ops 3 style)")]
+    [Tooltip("Sprinters and throwers run until this round, then some sprint.")]
+    public int sprintFromRound = 6;
+    [Tooltip("From this round every sprinter and thrower sprints (or super sprints).")]
+    public int allSprintFromRound = 12;
+    [Tooltip("Super sprinters start appearing in this round...")]
+    public int superSprintFromRound = 15;
+    [Tooltip("...and make up this share of the fast zombies by round 25.")]
+    [Range(0f, 1f)] public float superSprintShare = 0.3f;
+
+    // Walkers walk. Sprinters and throwers run at first, sprint more and more, and late on some super sprint.
+    ZombieGaitSet.Tier PickTier(CasinoZombie.Kind kind)
+    {
+        if (kind == CasinoZombie.Kind.Walker || kind == CasinoZombie.Kind.Boss) return ZombieGaitSet.Tier.Walk;
+        if (Round >= superSprintFromRound)
+        {
+            float share = superSprintShare * Mathf.Clamp01((Round - superSprintFromRound + 1f) / Mathf.Max(1f, 25f - superSprintFromRound + 1f));
+            if (Random.value < share) return ZombieGaitSet.Tier.SuperSprint;
+        }
+        if (Round >= allSprintFromRound) return ZombieGaitSet.Tier.Sprint;
+        if (Round >= sprintFromRound)
+        {
+            float sprint = (Round - sprintFromRound + 1f) / (allSprintFromRound - sprintFromRound + 1f);
+            return Random.value < sprint ? ZombieGaitSet.Tier.Sprint : ZombieGaitSet.Tier.Run;
+        }
+        return ZombieGaitSet.Tier.Run;
     }
 
     CasinoZombie.Kind PickKind()

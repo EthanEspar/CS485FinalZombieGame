@@ -24,6 +24,10 @@ public class CasinoZombie : MonoBehaviour
     public enum State { ToBarrier, Tearing, Climbing, Chasing, Hopping }
 
     public Kind kind = Kind.Walker;
+    [Tooltip("How fast it moves, Black Ops 3 style: walk, run, sprint, super sprint (ZombieDirector picks it by round).")]
+    public ZombieGaitSet.Tier tier = ZombieGaitSet.Tier.Walk;
+    [Tooltip("Speed of each tier as a share of the player's walking speed: walk, run, sprint, super sprint.")]
+    public float[] tierShares = { 0.5f, 0.68f, 0.8f, 1f };
     public State state = State.Chasing;
     public ZombieBarrier barrier;
     public Transform target;
@@ -119,7 +123,65 @@ public class CasinoZombie : MonoBehaviour
     /// False once it is dying or being taken away.
     public bool IsAlive => enabled && !removedQuietly;
 
-    float MoveSpeed => playerSpeed * (kind == Kind.Boss ? bossSpeedShare : kind == Kind.Walker ? 0.5f : 0.8f) * speedScale;
+    float TierShare => tierShares != null && (int)tier < tierShares.Length ? tierShares[(int)tier] : 0.5f;
+    float MoveSpeed => PaceDriven ? gait.groundSpeed * metresPerUnit * speedScale * pace
+                                  : playerSpeed * (kind == Kind.Boss ? bossSpeedShare : TierShare) * speedScale;
+
+    // A hand-made animation sets the zombie's speed itself: it moves exactly as fast as the animation's feet carry it,
+    // slowing down, speeding up and pausing with it (the Pit Boss keeps its own steady speed).
+    bool PaceDriven => gait != null && gait.handMade && kind != Kind.Boss;
+    float pace = 1f; Animator gaitAnimator;
+
+    /// Sets the speed tier (call right after Init). Walkers always walk.
+    public void SetTier(ZombieGaitSet.Tier t)
+    {
+        tier = kind == Kind.Walker || kind == Kind.Boss ? ZombieGaitSet.Tier.Walk : t;
+        if (agent != null && agent.enabled) agent.speed = MoveSpeed;
+    }
+
+    // ------------------------------------------------------------------ movement cycle
+    // Each zombie plays one of the 74 generated cycles (ZombieGaitSet) for its tier, arms down or up at random, in place
+    // of the model's Walk1 and Run clips, at the rate that keeps its feet planted at its real speed.
+    ZombieGaitSet.Gait gait; float metresPerUnit = 0.116f; bool hasMoveRate;
+    static readonly System.Collections.Generic.Dictionary<(RuntimeAnimatorController, AnimationClip), AnimatorOverrideController> overrides =
+        new System.Collections.Generic.Dictionary<(RuntimeAnimatorController, AnimationClip), AnimatorOverrideController>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetGaitCache() { overrides.Clear(); }
+
+    void ApplyGait()
+    {
+        var set = ZombieGaitSet.Get();
+        if (set == null || anims == null || anims.Length == 0) return;
+        gait = set.Pick(tier, Random.value < 0.5f);
+        if (gait == null) return;
+        foreach (var a in anims)
+        {
+            if (a == null || a.runtimeAnimatorController == null) continue;
+            var baseCtrl = a.runtimeAnimatorController is AnimatorOverrideController o0 ? o0.runtimeAnimatorController : a.runtimeAnimatorController;
+            if (!overrides.TryGetValue((baseCtrl, gait.clip), out var ov) || ov == null)
+            {
+                ov = new AnimatorOverrideController(baseCtrl) { name = baseCtrl.name + " (" + gait.name + ")" };
+                var list = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<AnimationClip, AnimationClip>>();
+                ov.GetOverrides(list);
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].Key != null && (list[i].Key.name == "Walk1" || list[i].Key.name == "Run"))
+                        list[i] = new System.Collections.Generic.KeyValuePair<AnimationClip, AnimationClip>(list[i].Key, gait.clip);
+                ov.ApplyOverrides(list);
+                overrides[(baseCtrl, gait.clip)] = ov;
+            }
+            a.runtimeAnimatorController = ov;
+            foreach (var p in a.parameters) if (p.name == "MoveRate") hasMoveRate = true;
+            if (a.transform.Find("Main_Joint") != null) { metresPerUnit = Mathf.Max(0.001f, a.transform.lossyScale.y); gaitAnimator = a; }
+        }
+        animParams = null;
+        var steps = GetComponent<ZombieFootsteps>();
+        if (steps != null) steps.stride = Mathf.Max(0.3f, gait.stepLength * metresPerUnit);
+        if (PaceDriven && agent != null) agent.acceleration = 30f;          // keeps up with the animation's surges and stops
+    }
+
+    /// The cycle this zombie walks or runs with (null: the model's own clips).
+    public string GaitName => gait != null ? gait.name : null;
 
     public static Kind KindFromName(string objectName)
     {
@@ -133,6 +195,7 @@ public class CasinoZombie : MonoBehaviour
     public void Init(Kind k, ZombieBarrier b, Transform player, float playerWalkSpeed, float speed = 1f, float stuckAfter = 30f)
     {
         kind = k; barrier = b; target = player; playerSpeed = playerWalkSpeed; speedScale = speed; stuckSeconds = stuckAfter;
+        tier = k == Kind.Walker || k == Kind.Boss ? ZombieGaitSet.Tier.Walk : ZombieGaitSet.Tier.Sprint;   // until SetTier
         state = b != null ? State.ToBarrier : State.Chasing;
         stuckSince = Time.time;
         anchor = transform.position; anchorTime = Time.time;
@@ -157,6 +220,7 @@ public class CasinoZombie : MonoBehaviour
 
     void Start()
     {
+        ApplyGait();
         agent.speed = MoveSpeed;
         agent.stoppingDistance = 0.2f;
         agent.autoBraking = false;
@@ -179,6 +243,9 @@ public class CasinoZombie : MonoBehaviour
         if (ZombieDirector.Instance != null) ZombieDirector.Instance.NotifyGone(this);   // points and round count now
         removedQuietly = true;                                                         // so OnDestroy doesn't pay twice
         AnimTrigger("Die");
+        GameSfx.PlayAnyAt("ZombieDeath", transform.position + Vector3.up, 0.9f);
+        var eyes = GetComponentInChildren<ZombieEyes>();                                  // the eyes go out
+        if (eyes != null) eyes.Off();
         if (agent.enabled) agent.enabled = false;
         foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;
         enabled = false;
@@ -212,11 +279,31 @@ public class CasinoZombie : MonoBehaviour
             nextStep = Time.time + 0.85f;                 // a heavy footfall you can hear coming
             BossAudio.PlayStep(Feet);
         }
+        bool paced = PaceDriven;
+        if (paced)
+        {
+            // where the walk cycle is now sets how fast the body moves at this moment
+            pace = 1f;
+            if (gaitAnimator != null)
+            {
+                var clips = gaitAnimator.GetCurrentAnimatorClipInfo(0);
+                if (clips.Length > 0 && clips[0].clip == gait.clip)
+                    pace = Mathf.Max(0.02f, gait.PaceAt(gaitAnimator.GetCurrentAnimatorStateInfo(0).normalizedTime));
+            }
+            if (agent.enabled && !agent.isStopped) agent.speed = MoveSpeed;
+        }
+        // a paced zombie that is on its way keeps walking through its pauses (the Animator would drop to Idle at 0 speed)
+        bool onTheWay = agent.enabled && !agent.isStopped && !agent.pathPending && agent.hasPath && agent.remainingDistance > agent.stoppingDistance + 0.1f;
         if (anim != null)
             foreach (var a in anims)
             {
                 if (a == null) continue;
-                a.SetFloat("Speed", agent.enabled ? agent.velocity.magnitude : freeSpeed);
+                float sp = agent.enabled ? agent.velocity.magnitude : freeSpeed;
+                if (paced && onTheWay) sp = Mathf.Max(sp, 0.3f);
+                a.SetFloat("Speed", sp);
+                if (hasMoveRate && gait != null)
+                    a.SetFloat("MoveRate", paced ? speedScale
+                                         : sp > 0.2f ? Mathf.Clamp(sp / (gait.groundSpeed * metresPerUnit), 0.5f, 2.2f) : 1f);
                 a.SetBool("Tearing", state == State.Tearing);
                 a.SetBool("Climbing", state == State.Climbing || state == State.Hopping);
             }

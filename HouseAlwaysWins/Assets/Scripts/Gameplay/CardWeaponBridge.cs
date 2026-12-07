@@ -65,7 +65,8 @@ public class CardWeaponBridge : MonoBehaviour
         if (cam == null) cam = Camera.main;
         eye = cam != null ? cam.transform : (throwPoint != null ? throwPoint.parent : null);
         solidMask = ~0;
-        foreach (var n in new[] { "Player", "PlayerClip", "Projectile", "Interact", "Ignore Raycast" })
+        // (Interact stays in: the only solid things on it are doors, and the checks that use this mask ignore triggers)
+        foreach (var n in new[] { "Player", "PlayerClip", "Projectile", "Ignore Raycast" })
         {
             int layer = LayerMask.NameToLayer(n);
             if (layer >= 0) solidMask &= ~(1 << layer);
@@ -106,8 +107,11 @@ public class CardWeaponBridge : MonoBehaviour
         }
     }
 
+    [Range(0f, 1f)] public float throwVolume = 0.5f;
+
     void OnCardThrown(ThrowingCard.Card card, int remaining)
     {
+        GameSfx.PlayAny("CardThrow", throwVolume);
         CardVisual.RelightLatest(weapon, card);                 // the thrown card is a lit mesh, so it takes the light of the room it flies through
         PowerUps.CardThrown(weapon, card, eye);                 // Twin Cards, Heat Seeker
         float cooldown = cooldownField != null ? (float)cooldownField.GetValue(weapon) : baseCooldown;

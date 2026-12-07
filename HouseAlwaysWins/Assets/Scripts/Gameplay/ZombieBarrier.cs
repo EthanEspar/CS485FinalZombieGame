@@ -9,7 +9,8 @@ using UnityEngine;
 
    Two barriers are in the elevator shaft, one on each floor, in the wall opposite that floor's door (Elevator Stop).
    They only count while the car is stopped on their floor: the car is the room they open into. Zombies come out of
-   them only while the player is in the car, climb straight into the car, and the player can only repair them from the car. */
+   them while the player is in the car or near the elevator on that floor, climb into the car and walk out through its
+   doors; the player can only repair them from the car. */
 public class ZombieBarrier : MonoBehaviour, IHoldInteractable
 {
     public Transform[] boards;
@@ -109,6 +110,7 @@ public class ZombieBarrier : MonoBehaviour, IHoldInteractable
         pick.up = false;
         StartCoroutine(Fly(pick, false));
         if (tearSound != null) AudioSource.PlayClipAtPoint(tearSound, pick.pivot);
+        else GameSfx.PlayAnyAt("BoardTear", pick.pivot, 1f);
         return true;
     }
 

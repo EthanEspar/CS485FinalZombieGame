@@ -15,7 +15,13 @@ using UnityEngine;
        Repair     the last blow as the board goes home
        Pickup     picking up a quest part
        DoorOpen   a bought door swinging open
-       Deny       F pressed on something the player can't afford (a door, debris, a perk): PlayerPoints.Deny */
+       Deny       F pressed on something the player can't afford (a door, debris, a perk): PlayerPoints.Deny
+   Sounds with several takes are numbered (ZombieStep1, ZombieStep2, ...) and played with PlayAny / PlayAnyAt, which pick
+   one at random and never the same one twice running. Placeholders made by tools/audio/zombie_sfx.py:
+       ZombieStep1-4    a zombie's footstep (ZombieFootsteps, heard near the player only)
+       ZombieDeath1-3   a zombie dying (CasinoZombie.Die)
+       BoardTear1-3     a zombie pulling a board off a barrier (ZombieBarrier.TearBoard)
+       CardThrow1-3     the player throwing a card (CardWeaponBridge) */
 public static class GameSfx
 {
     /// How loud the cha-ching and the pickup are (they are meant to sit under everything else).
@@ -27,7 +33,7 @@ public static class GameSfx
     static SfxRunner runner;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { clips.Clear(); runner = null; }
+    static void ResetStatics() { clips.Clear(); takes.Clear(); lastTake.Clear(); runner = null; }
 
     static AudioClip Clip(string name)
     {
@@ -66,6 +72,43 @@ public static class GameSfx
         src.rolloffMode = AudioRolloffMode.Linear; src.minDistance = 3f; src.maxDistance = 30f;
         src.Play();
         Object.Destroy(go, clip.length + 0.2f);
+    }
+
+    static readonly Dictionary<string, int> takes = new Dictionary<string, int>(), lastTake = new Dictionary<string, int>();
+
+    /// The name of one of the numbered takes of a sound ("ZombieStep" -> "ZombieStep3"), or null if there are none.
+    public static string Any(string name)
+    {
+        if (!takes.TryGetValue(name, out int n))
+        {
+            n = 0;
+            while (n < 12 && Clip(name + (n + 1)) != null) n++;
+            takes[name] = n;
+        }
+        if (n == 0) return Clip(name) != null ? name : null;
+        lastTake.TryGetValue(name, out int last);
+        int pick = n == 1 ? 1 : 1 + (last + Random.Range(0, n - 1)) % n;      // never the take that just played
+        lastTake[name] = pick;
+        return name + pick;
+    }
+
+    public static void PlayAny(string name, float volume = 1f)
+    {
+        string take = Any(name);
+        if (take != null) Play(take, volume);
+    }
+
+    public static void PlayAnyAt(string name, Vector3 position, float volume = 1f)
+    {
+        string take = Any(name);
+        if (take != null) PlayAt(take, position, volume);
+    }
+
+    /// The clip of one take, for things that keep their own AudioSource (footsteps).
+    public static AudioClip AnyClip(string name)
+    {
+        string take = Any(name);
+        return take != null ? Clip(take) : null;
     }
 
     public static void Loop(string name, bool on, float volume = 1f, float fadeOutSeconds = 0.45f)

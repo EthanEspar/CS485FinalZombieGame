@@ -74,6 +74,7 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         }
         if (kind == CasinoZombie.Kind.Boss) TintModel(model, new Color(0.78f, 0.5f, 0.46f));          // bone stained dark red
         if (eyeGlow > 0f) GlowEyes(model, kind, eyeGlow);
+        go.AddComponent<ZombieFootsteps>().stride = kind == CasinoZombie.Kind.Sprinter ? 1.25f : kind == CasinoZombie.Kind.Boss ? 1.1f : 0.8f;
         var agent = go.AddComponent<NavMeshAgent>();                 // person-sized, in metres (the zombie object itself isn't scaled)
         agent.radius = kind == CasinoZombie.Kind.Boss ? 0.6f : 0.4f; agent.height = tall; agent.baseOffset = 0f;
         agent.speed = 3.5f; agent.acceleration = 8f; agent.angularSpeed = 120f;
@@ -102,33 +103,42 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
     // ------------------------------------------------------------------ glowing eyes
     /// The eye colour of each type.
     public static Color EyeColor(CasinoZombie.Kind kind) =>
-        kind == CasinoZombie.Kind.Walker ? new Color(1f, 0.6f, 0.1f)
+        kind == CasinoZombie.Kind.Walker ? new Color(1f, 0.48f, 0.06f)
         : kind == CasinoZombie.Kind.Sprinter ? new Color(1f, 0.1f, 0.05f)
         : kind == CasinoZombie.Kind.Boss ? new Color(1f, 0.02f, 0.02f)
         : new Color(0.2f, 0.6f, 1f);
 
     static readonly System.Collections.Generic.Dictionary<(Material, CasinoZombie.Kind), Material> glowMats = new System.Collections.Generic.Dictionary<(Material, CasinoZombie.Kind), Material>();
-    static Texture2D eyeMask; static bool eyeMaskLooked;
+    static Texture2D eyeMask, humanEyeMask; static bool eyeMaskLooked;
 
     // Lights the skull's eyeballs. Assets/Resources/ZombieEyeGlow.png is white where the Skeleton Ghost heads keep their
     // eyes on the texture, and it becomes the head material's emission map, tinted per type. One glowing copy of each
     // head material is made per type and shared by every zombie of that type, so it costs nothing per zombie.
     static void GlowEyes(GameObject model, CasinoZombie.Kind kind, float strength)
     {
-        if (!eyeMaskLooked) { eyeMaskLooked = true; eyeMask = Resources.Load<Texture2D>("ZombieEyeGlow"); }
-        if (eyeMask == null) return;
+        // the dealer has real eyeballs with a flare (ZombieEyes); its sockets only keep a faint painted glow, as if lit by them
+        bool realEyes = ZombieEyes.Attach(model, kind, strength);
+        if (!eyeMaskLooked)
+        {
+            eyeMaskLooked = true;
+            eyeMask = Resources.Load<Texture2D>("ZombieEyeGlow");
+            humanEyeMask = Resources.Load<Texture2D>("ZombieEyeGlow_Human");   // the realistic zombie's eyes (Dec 6)
+        }
         foreach (var r in model.GetComponentsInChildren<Renderer>(true))
         {
             var mats = r.sharedMaterials; bool changed = false;
             for (int i = 0; i < mats.Length; i++)
             {
                 var m = mats[i];
-                if (m == null || !m.name.StartsWith("Head")) continue;
+                if (m == null) continue;
+                // the old skull heads ("Head...") and the realistic zombie's skin ("M_Zombie_Skin...") each have their own eye mask
+                var mask = m.name.StartsWith("Head") ? eyeMask : m.name.StartsWith("M_Zombie_Bone") || m.name.StartsWith("M_Zombie_Skin") ? humanEyeMask : null;
+                if (mask == null) continue;
                 if (!glowMats.TryGetValue((m, kind), out var glow) || glow == null)
                 {
                     glow = new Material(m) { name = m.name + " (" + kind + " eyes)" };
-                    glow.SetTexture("_EmissionMap", eyeMask);
-                    glow.SetColor("_EmissionColor", EyeColor(kind) * strength);
+                    glow.SetTexture("_EmissionMap", mask);
+                    glow.SetColor("_EmissionColor", EyeColor(kind) * (realEyes && !m.name.StartsWith("Head") ? 0.1f : strength));
                     glow.EnableKeyword("_EMISSION");
                     glow.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
                     glowMats[(m, kind)] = glow;

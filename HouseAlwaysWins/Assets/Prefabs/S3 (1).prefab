@@ -266,7 +266,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0.35349274, y: 7.8379, z: 0.62653565}
-  m_LocalScale: {x: 1, y: 0.17201278, z: 1}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 969551503414837446}
@@ -966,7 +966,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &5111589144563867131
 Transform:
   m_ObjectHideFlags: 0
@@ -1648,8 +1648,12 @@ SkinnedMeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: d89b73d667d16da4196b0441fd6b1a05, type: 2}
-  - {fileID: 2100000, guid: c411d53e3bd5ed249a9befc5670e0e71, type: 2}
+  - {fileID: 2100000, guid: 07c5fc58f1cf9409ba1b93b283033e0d, type: 2}
+  - {fileID: 2100000, guid: 3c2edaeb46cad4bd9870924808c5aac5, type: 2}
+  - {fileID: 2100000, guid: d23a0a95427c8416b95fb9264c70c7dd, type: 2}
+  - {fileID: 2100000, guid: c723e37cd42574c5fb80201df085d520, type: 2}
+  - {fileID: 2100000, guid: f02cc7364b257433bb4e63f6951b8bdb, type: 2}
+  - {fileID: 2100000, guid: 7537145713dba4fce8d44add0eb51906, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -1676,7 +1680,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 6045730567646292527, guid: cbf55b288ed04c64385491c3656007a2, type: 3}
+  m_Mesh: {fileID: 4300000, guid: ad299cf72cf1a4f6a90ac3d735ff0395, type: 2}
   m_Bones:
   - {fileID: 8995405903606424680}
   - {fileID: 8271473679242442873}
@@ -1735,8 +1739,8 @@ SkinnedMeshRenderer:
   m_BlendShapeWeights: []
   m_RootBone: {fileID: 8995405903606424680}
   m_AABB:
-    m_Center: {x: -0.30917645, y: 0.3315587, z: 0.17346096}
-    m_Extent: {x: 8.280597, y: 2.9361234, z: 4.503483}
+    m_Center: {x: 0.36895514, y: 7.848865, z: 0.12506002}
+    m_Extent: {x: 8.743814, y: 7.772165, z: 1.2481999}
   m_DirtyAABB: 0
 --- !u!1 &6975244340652303554
 GameObject:

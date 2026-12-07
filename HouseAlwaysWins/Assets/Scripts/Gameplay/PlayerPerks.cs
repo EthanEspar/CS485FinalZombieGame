@@ -89,9 +89,9 @@ public class PlayerPerks : MonoBehaviour
     void DrawHud()
     {
         if (owned.Count == 0) return;
-        if (icons == null)
+        var all = (Perk[])Enum.GetValues(typeof(Perk));
+        if (icons == null || icons.Length != all.Length)          // (Unity can hand back an empty array after a reload)
         {
-            var all = (Perk[])Enum.GetValues(typeof(Perk));
             icons = new Texture2D[all.Length];
             foreach (Perk p in all) icons[(int)p] = Resources.Load<Texture2D>("PerkIcons/Perk_" + p);
         }

@@ -407,8 +407,12 @@ SkinnedMeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 60046dfe1ab2d5746a6ccb2df0a78039, type: 2}
-  - {fileID: 2100000, guid: 2b81b17cea17e5c4497955c205aff964, type: 2}
+  - {fileID: 2100000, guid: a8b795b5d0f464abaaf138a3e1f90f9c, type: 2}
+  - {fileID: 2100000, guid: 6d90a00c25cbd4680bdfb5a0eb2ac0f5, type: 2}
+  - {fileID: 2100000, guid: ea29c6de5840e41158c6f62fdcd27059, type: 2}
+  - {fileID: 2100000, guid: 97240b905f8394a51908eacb66e4a43a, type: 2}
+  - {fileID: 2100000, guid: 05aa5720b38744f54aef960c4f09e0c6, type: 2}
+  - {fileID: 2100000, guid: 99f7461f02fba46d494bfeeec165e3bb, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -435,7 +439,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 6045730567646292527, guid: cbf55b288ed04c64385491c3656007a2, type: 3}
+  m_Mesh: {fileID: 4300000, guid: ad299cf72cf1a4f6a90ac3d735ff0395, type: 2}
   m_Bones:
   - {fileID: 4280716036571584245}
   - {fileID: 5557565168979297631}
@@ -494,8 +498,8 @@ SkinnedMeshRenderer:
   m_BlendShapeWeights: []
   m_RootBone: {fileID: 4280716036571584245}
   m_AABB:
-    m_Center: {x: -0.30917645, y: 0.3315587, z: 0.17346096}
-    m_Extent: {x: 8.280597, y: 2.9361234, z: 4.503483}
+    m_Center: {x: 0.36895514, y: 7.848865, z: 0.12506002}
+    m_Extent: {x: 8.743814, y: 7.772165, z: 1.2481999}
   m_DirtyAABB: 0
 --- !u!1 &1364845761034789905
 GameObject:
@@ -673,7 +677,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &3713970325180880003
 Transform:
   m_ObjectHideFlags: 0

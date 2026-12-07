@@ -6,7 +6,16 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/Intro.unity
+    guid: 984a7a284f065eb4a9937ee392728df3
+  - enabled: 1
+    path: Assets/Scenes/Casino.unity
+    guid: fa26c0bdf97464dd5a3f682f49081374
+  - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
+  - enabled: 1
+    path: Assets/Scenes/Zombies.unity
+    guid: bc282cf36721f3146b56d16d58b205b0
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

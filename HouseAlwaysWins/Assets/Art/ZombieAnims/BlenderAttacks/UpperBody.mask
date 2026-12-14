@@ -1,0 +1,119 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!319 &31900000
+AvatarMask:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: UpperBody
+  m_Mask: 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000u
+  m_Elements:
+  - m_Path: Main_Joint
+    m_Weight: 0
+  - m_Path: Main_Joint/Stomach
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/Neck1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/Neck1/Neck2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/Neck1/Neck2/Neck3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/Neck1/Neck2/Neck3/Neck4
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Thumbb1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Thumbb1/R_Thumbb2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Thumbb1/R_Thumbb2/R_Thumbb3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Point1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Point1/R_Point2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Point1/R_Point2/R_Point3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_MiddleFinger1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_MiddleFinger1/R_MiddleFinger2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_MiddleFinger1/R_MiddleFinger2/R_MiddleFinger3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Ring1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Ring1/R_Ring2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Ring1/R_Ring2/R_Ring3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Pinky1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Pinky1/R_Pinky2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/R_Upper_Arm/R_Forearm/R_Fingers/R_Pinky1/R_Pinky2/R_Pinky3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_thumb1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_thumb1/L_thumb2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_thumb1/L_thumb2/L_thumb3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Point1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Point1/L_Point2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Point1/L_Point2/L_Point3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Middle1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Middle1/L_Middle2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Middle1/L_Middle2/L_Middle3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Ring1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Ring1/L_Ring2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Ring1/L_Ring2/L_Ring3
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Pinky1
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Pinky1/L_Pinky2
+    m_Weight: 1
+  - m_Path: Main_Joint/Stomach/Upper_Stomach/Chest/L_Upper_Arm/L_Forearm/L_Fingers/L_Pinky1/L_Pinky2/L_Pinky3
+    m_Weight: 1
+  - m_Path: Main_Joint/Real_Left_Leg3
+    m_Weight: 0
+  - m_Path: Main_Joint/Real_Left_Leg3/Real_Left_Leg2
+    m_Weight: 0
+  - m_Path: Main_Joint/Real_Left_Leg3/Real_Left_Leg2/Real_L_ANkie
+    m_Weight: 0
+  - m_Path: Main_Joint/Real_Left_Leg3/Real_Left_Leg2/Real_L_ANkie/Real_L_Ball
+    m_Weight: 0
+  - m_Path: Main_Joint/Real_Left_Leg3/Real_Left_Leg2/Real_L_ANkie/Real_L_Ball/Real_L_Toe
+    m_Weight: 0
+  - m_Path: Main_Joint/REAL_R_Leg3
+    m_Weight: 0
+  - m_Path: Main_Joint/REAL_R_Leg3/REAL_R_Leg2
+    m_Weight: 0
+  - m_Path: Main_Joint/REAL_R_Leg3/REAL_R_Leg2/REAL_R_Ankie
+    m_Weight: 0
+  - m_Path: Main_Joint/REAL_R_Leg3/REAL_R_Leg2/REAL_R_Ankie/REAL_R_Ball
+    m_Weight: 0
+  - m_Path: Main_Joint/REAL_R_Leg3/REAL_R_Leg2/REAL_R_Ankie/REAL_R_Ball/REAL_R_Toe
+    m_Weight: 0

@@ -967,13 +967,14 @@ public static class HellSceneBuilder
             ("Bar", new Vector3(-24f, 25f, 0f), new Vector3(18f, 20f, 8f)),
             ("CardRoom", new Vector3(25f, 25f, 0f), new Vector3(20f, 20f, 8f)),
             ("Showroom", new Vector3(0f, 52f, 0.5f), new Vector3(34f, 30f, 9f)),
-            ("TheaterFoyer", new Vector3(0f, 76f, -6f), new Vector3(26f, 13f, 7f)),
-            ("Auditorium", new Vector3(0f, 100f, -4f), new Vector3(30f, 38f, 15f)),
-            ("Speakeasy", new Vector3(-25f, 55f, -7.5f), new Vector3(19f, 32f, 6f)),
-            ("Kitchen", new Vector3(-28.6f, 86f, -7.5f), new Vector3(12f, 30f, 6f)),
-            ("Receiving", new Vector3(-29f, 112f, -7.5f), new Vector3(12f, 26f, 6f)),
-            ("BoilerRoom", new Vector3(-24f, 132f, -7f), new Vector3(21f, 16f, 7f)),
-            ("SceneShop", new Vector3(0f, 127f, -6.5f), new Vector3(29f, 15f, 8f)),
+            ("TheaterFoyer", new Vector3(0f, 76f, -2.85f), new Vector3(26f, 13f, 7f)),
+            ("Auditorium", new Vector3(0f, 100f, -0.85f), new Vector3(30f, 38f, 15f)),
+            ("Storage", new Vector3(-24.2f, 43.2f, -0.4f), new Vector3(16.4f, 18.4f, 4.4f)),
+            ("Kitchen", new Vector3(-27.5f, 67f, -0.4f), new Vector3(22f, 30f, 4.4f)),
+            ("PropRoom", new Vector3(-24.9f, 95f, -0.4f), new Vector3(15f, 27f, 4.4f)),
+            ("Dressing", new Vector3(28f, 97f, -4.5f), new Vector3(24f, 34f, 4.2f)),
+            ("Speakeasy", new Vector3(30.3f, 66.2f, -2.4f), new Vector3(19f, 28.4f, 8.4f)),
+            ("CoatRoom", new Vector3(27.6f, 43.2f, -0.4f), new Vector3(13.6f, 18.4f, 4.4f)),
         };
         foreach (var r in rooms)
         {

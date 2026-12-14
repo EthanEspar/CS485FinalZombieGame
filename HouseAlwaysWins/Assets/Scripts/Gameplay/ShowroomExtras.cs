@@ -99,6 +99,10 @@ public static class ShowroomExtras
             }
             if (links == 0) Debug.Log("[ShowroomExtras] Found the stage but no edge with floor in front of it and NavMesh on top: zombies will keep using the stairs.");
         }
+        // the theater stage too (2026-12-14): its links are laid once the stage curtain is open (TheaterStageLinks)
+        var theater = new GameObject("Theater stage links (made at run time)");
+        theater.transform.SetParent(parent, false);
+        theater.AddComponent<TheaterStageLinks>();
         return made;
     }
 

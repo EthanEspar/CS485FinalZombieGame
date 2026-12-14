@@ -6,7 +6,8 @@ using UnityEngine;
 /// writes the clips to Assets/Art/ZombieAnims/Gaits and this list to Resources/ZombieGaitSet.asset.
 public class ZombieGaitSet : ScriptableObject
 {
-    public enum Tier { Walk, Run, Sprint, SuperSprint }
+    // Jog (2026-12-13) is last so the tiers already saved in the asset keep their numbers. In speed it sits between Walk and Run.
+    public enum Tier { Walk, Run, Sprint, SuperSprint, Jog }
 
     [System.Serializable]
     public class Gait
@@ -37,6 +38,8 @@ public class ZombieGaitSet : ScriptableObject
     [Tooltip("Use the 74 generated cycles for a speed that has no hand-made ones. Off: those zombies use the model's own Walk and Run clips.")]
     public bool useGenerated = false;
     public Gait[] gaits = new Gait[0];
+    [Tooltip("The model's own walk and run clips, used for a movement state with no animation of its own (set by Import Blender Gaits).")]
+    public AnimationClip fallbackWalk, fallbackRun;
 
     static ZombieGaitSet loaded; static bool looked;
 

@@ -1,31 +1,30 @@
 using UnityEngine;
 
-/// The dead dealer's eyes: two small glowing eyeballs set deep in the skull's sockets, each with a soft flare in front of
-/// it (a bright core, a halo, a long horizontal streak and a few thin rays). The eyeballs are real spheres on the skull
-/// bone. The flares are camera-facing quads drawn over everything (shader HouseAlwaysWins/EyeFlare), so this script
-/// decides when they show: each fades out as its eye turns away from the camera, and both go out when something
-/// (a wall, a door, another zombie) is between the camera and the head.
-/// Added by ZombieStandIn. Materials come from Resources (made by House Always Wins -> Build Zombie Model).
+/// The dead dealer's eyes: two small glowing eyeballs set in the sockets, each throwing a soft beam of light forward like
+/// a flashlight, brightest at the eye and fading out a short way in front of the head (shader HouseAlwaysWins/EyeBeam).
+/// The beams are depth-tested, so walls, boards and the head itself hide them on their own: no line-of-sight checks.
+/// Added by ZombieStandIn. Materials come from Resources (ZombieEye, ZombieEyeBeam).
 public class ZombieEyes : MonoBehaviour
 {
     // Eye centres in the zombie mesh's own space (exported from zombie.blend: Blender x, z, y), and which way the face looks.
     static readonly Vector3[] MeshEyes = { new Vector3(0.541f, 14.569f, -0.105f), new Vector3(0.051f, 14.569f, -0.105f) };
     static readonly Vector3 MeshForward = new Vector3(0f, 0f, -1f);
     const float EyeballDiameter = 0.10f;        // mesh units (the model is about 15.5 tall)
-    const float FlareSize = 2.3f;               // mesh units across, at full strength
-    const float SightEvery = 4;                 // frames between line-of-sight checks (staggered per zombie)
+    [Tooltip("How far the beams reach in front of the eyes before they have faded out (metres).")]
+    public static float BeamLength = 0.23f;
+    [Tooltip("Half the angle of each beam's cone (degrees).")]
+    public static float BeamSpread = 9f;
+    [Tooltip("How much each beam turns outwards from straight ahead (degrees), and down.")]
+    public static float BeamOut = 4f, BeamDown = 6f;
 
-    static Mesh sphere, quad;
-    static Material eyeBase, flareBase; static bool looked;
+    static Mesh sphere, cone;
+    static Material eyeBase, beamBase; static bool looked;
     static readonly System.Collections.Generic.Dictionary<CasinoZombie.Kind, Material[]> mats = new System.Collections.Generic.Dictionary<CasinoZombie.Kind, Material[]>();
 
-    Transform head; Vector3 localForward; float unit;
-    readonly Vector3[] localOut = new Vector3[2];      // per eye: the direction away from the nose, in skull bone space
-    readonly Transform[] eyes = new Transform[2], flares = new Transform[2];
-    Transform cam, owner; bool ownerLooked; float sight = 1f, sightTarget = 1f; int stagger;
+    readonly Transform[] eyes = new Transform[2], beams = new Transform[2];
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { looked = false; eyeBase = flareBase = null; mats.Clear(); }
+    static void ResetStatics() { looked = false; eyeBase = beamBase = null; cone = null; mats.Clear(); }
 
     /// Puts eyes on a freshly spawned model. Returns false if the model isn't the dealer (no skull bone) or the
     /// materials haven't been built: the caller can fall back to the painted glow.
@@ -35,52 +34,94 @@ public class ZombieEyes : MonoBehaviour
         {
             looked = true;
             eyeBase = Resources.Load<Material>("ZombieEye");
-            flareBase = Resources.Load<Material>("ZombieEyeFlare");
+            beamBase = Resources.Load<Material>("ZombieEyeBeam");
             sphere = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
-            quad = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
         }
-        if (eyeBase == null || flareBase == null || sphere == null || quad == null) return false;
+        if (cone == null) cone = MakeCone();
+        if (eyeBase == null || sphere == null) return false;
         SkinnedMeshRenderer smr = null; int bone = -1;
         foreach (var r in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
-            if (r.sharedMesh == null || r.sharedMesh.name != "Zombie_Model") continue;
+            if (r.sharedMesh == null || !r.sharedMesh.name.StartsWith("Zombie_Model")) continue;
             for (int i = 0; i < r.bones.Length; i++) if (r.bones[i] != null && r.bones[i].name == "Neck4") { smr = r; bone = i; break; }
             if (smr != null) break;
         }
         if (smr == null) return false;
+        // a model with its own proportions (ZombieProportions) says where its eyes are
+        var prop = model.GetComponentInChildren<ZombieProportions>(true);
+        bool own = prop != null && prop.meshEyes != null && prop.meshEyes.Length == 2;
+        Vector3[] meshEyes = own ? prop.meshEyes : MeshEyes;
+        float eyeballDiameter = own ? prop.eyeDiameter : EyeballDiameter;
 
-        if (!mats.TryGetValue(kind, out var pair) || pair[0] == null || pair[1] == null)
+        if (!mats.TryGetValue(kind, out var pair) || pair[0] == null)
         {
             var c = ZombieStandIn.EyeColor(kind);
             var hot = Color.Lerp(c, Color.white, 0.3f) * Mathf.Max(1f, strength * 0.6f);       // the eyeball: nearly white-hot
             var eye = new Material(eyeBase) { name = "ZombieEye (" + kind + ")" };
             eye.SetColor("_BaseColor", new Color(hot.r, hot.g, hot.b, 1f));
-            var flare = new Material(flareBase) { name = "ZombieEyeFlare (" + kind + ")" };
-            var fc = c * 1.25f;
-            flare.SetColor("_BaseColor", new Color(fc.r, fc.g, fc.b, 1f));
-            mats[kind] = pair = new[] { eye, flare };
+            Material beam = null;
+            if (beamBase != null)
+            {
+                beam = new Material(beamBase) { name = "ZombieEyeBeam (" + kind + ")" };
+                var bc = c;                                                    // the type's own colour, not washed out
+                beam.SetColor("_BaseColor", new Color(bc.r, bc.g, bc.b, beamBase.GetColor("_BaseColor").a));
+            }
+            mats[kind] = pair = new[] { eye, beam };
         }
 
         var z = model.AddComponent<ZombieEyes>();
-        z.head = smr.bones[bone];
+        var head = smr.bones[bone];
         var bind = smr.sharedMesh.bindposes[bone];                  // mesh space -> skull bone space
-        z.localForward = bind.MultiplyVector(MeshForward).normalized;
-        Vector3 mid = bind.MultiplyPoint3x4((MeshEyes[0] + MeshEyes[1]) * 0.5f);
-        for (int k = 0; k < 2; k++) z.localOut[k] = (bind.MultiplyPoint3x4(MeshEyes[k]) - mid).normalized;
+        Vector3 fwd = bind.MultiplyVector(MeshForward).normalized, up = bind.MultiplyVector(Vector3.up).normalized;
+        Vector3 mid = bind.MultiplyPoint3x4((meshEyes[0] + meshEyes[1]) * 0.5f);
         float perUnit = bind.MultiplyVector(Vector3.up).magnitude;   // bone-space length of one mesh unit
+        float headScale = Mathf.Max(1e-5f, head.lossyScale.x);       // world metres per bone-space unit
         for (int k = 0; k < 2; k++)
         {
-            var e = new GameObject("Eye"); e.transform.SetParent(z.head, false);
-            e.transform.localPosition = bind.MultiplyPoint3x4(MeshEyes[k]);
-            e.transform.localScale = Vector3.one * (EyeballDiameter * perUnit);
+            Vector3 at = bind.MultiplyPoint3x4(meshEyes[k]);
+            var e = new GameObject("Eye"); e.transform.SetParent(head, false);
+            e.transform.localPosition = at;
+            e.transform.localScale = Vector3.one * (eyeballDiameter * perUnit);
             Setup(e, sphere, pair[0]);
-            var f = new GameObject("EyeFlare"); f.transform.SetParent(model.transform, false);
-            Setup(f, quad, pair[1]);
-            z.eyes[k] = e.transform; z.flares[k] = f.transform;
+            z.eyes[k] = e.transform;
+            if (pair[1] == null) continue;
+            Vector3 outward = (at - mid).normalized;
+            Vector3 dir = Quaternion.AngleAxis(-BeamDown, Vector3.Cross(fwd, up)) * fwd;     // a little down, like a gaze
+            dir = (dir + outward * Mathf.Tan(BeamOut * Mathf.Deg2Rad)).normalized;
+            var b = new GameObject("EyeBeam"); b.transform.SetParent(head, false);
+            b.transform.localPosition = at + fwd * (eyeballDiameter * perUnit * 0.3f);
+            b.transform.localRotation = Quaternion.LookRotation(dir, up);
+            float len = BeamLength / headScale, wide = len * Mathf.Tan(BeamSpread * Mathf.Deg2Rad);
+            b.transform.localScale = new Vector3(wide, wide, len);
+            Setup(b, cone, pair[1]);
+            z.beams[k] = b.transform;
         }
-        z.stagger = Random.Range(0, 4);
-        z.unit = z.head.TransformVector(bind.MultiplyVector(Vector3.up)).magnitude;   // world metres per mesh unit
         return true;
+    }
+
+    // A cone along +Z from the tip (z = 0) to a unit-radius ring at z = 1, open at both ends; uv.y runs 0 -> 1 along it.
+    static Mesh MakeCone()
+    {
+        const int seg = 20, rings = 8;
+        var v = new System.Collections.Generic.List<Vector3>(); var n = new System.Collections.Generic.List<Vector3>(); var uv = new System.Collections.Generic.List<Vector2>(); var tri = new System.Collections.Generic.List<int>();
+        float slope = 1f;                                              // radius grows 1 per unit length (scaled by the transform)
+        for (int r = 0; r <= rings; r++)
+        {
+            float t = r / (float)rings, rad = Mathf.Lerp(0.08f, 1f, t);   // a small round mouth at the eye, not a point
+            for (int s = 0; s <= seg; s++)
+            {
+                float a = s / (float)seg * Mathf.PI * 2f; float x = Mathf.Cos(a), y = Mathf.Sin(a);
+                v.Add(new Vector3(x * rad, y * rad, t)); n.Add(new Vector3(x, y, -slope * 0.15f).normalized); uv.Add(new Vector2(s / (float)seg, t));
+            }
+        }
+        for (int r = 0; r < rings; r++) for (int s = 0; s < seg; s++)
+        {
+            int a = r * (seg + 1) + s, b = a + seg + 1;
+            tri.Add(a); tri.Add(b); tri.Add(a + 1); tri.Add(a + 1); tri.Add(b); tri.Add(b + 1);
+        }
+        var m = new Mesh { name = "EyeBeamCone" };
+        m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.RecalculateBounds();
+        return m;
     }
 
     static void Setup(GameObject go, Mesh mesh, Material mat)
@@ -99,42 +140,8 @@ public class ZombieEyes : MonoBehaviour
         for (int k = 0; k < 2; k++)
         {
             if (eyes[k] != null) eyes[k].gameObject.SetActive(false);
-            if (flares[k] != null) flares[k].gameObject.SetActive(false);
+            if (beams[k] != null) beams[k].gameObject.SetActive(false);
         }
         enabled = false;
-    }
-
-    void LateUpdate()
-    {
-        if (head == null) return;
-        if (cam == null) { var c = Camera.main; if (c == null) return; cam = c.transform; }
-        if (!ownerLooked) { ownerLooked = true; var cz = GetComponentInParent<CasinoZombie>(); owner = cz != null ? cz.transform : transform; }
-        // line of sight to the head, every few frames: anything but this zombie's own colliders hides the flares
-        if ((Time.frameCount + stagger) % (int)SightEvery == 0)
-        {
-            Vector3 mid = (eyes[0].position + eyes[1].position) * 0.5f;
-            sightTarget = Physics.Linecast(cam.position, mid, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore)
-                          && !hit.transform.IsChildOf(owner) ? 0f : 1f;
-        }
-        sight = Mathf.MoveTowards(sight, sightTarget, Time.unscaledDeltaTime * 10f);
-        Vector3 fwd = head.TransformDirection(localForward);
-        for (int k = 0; k < 2; k++)
-        {
-            Vector3 p = eyes[k].position, to = cam.position - p; float dist = to.magnitude;
-            if (dist < 0.001f) continue;
-            to /= dist;
-            // Each eye looks a little outwards, so from the side the far eye (hidden behind the nose) loses its flare first.
-            // Full strength face-on, gone well before the head is side-on; a little bigger far away so it still reads.
-            Vector3 look = (fwd + head.TransformDirection(localOut[k]) * 0.45f).normalized;
-            float facing = Mathf.Clamp01((Vector3.Dot(look, to) - 0.30f) / 0.45f); facing = facing * facing * (3f - 2f * facing);
-            float size = FlareSize * unit * facing * sight * Mathf.Lerp(1f, 1.8f, Mathf.Clamp01((dist - 3f) / 20f));
-            var f = flares[k];
-            if (size < 0.002f) { if (f.gameObject.activeSelf) f.gameObject.SetActive(false); continue; }
-            if (!f.gameObject.activeSelf) f.gameObject.SetActive(true);
-            f.position = p;
-            f.rotation = cam.rotation;
-            Vector3 ls = f.parent != null ? f.parent.lossyScale : Vector3.one;
-            f.localScale = new Vector3(size / Mathf.Max(1e-4f, ls.x), size / Mathf.Max(1e-4f, ls.y), size / Mathf.Max(1e-4f, ls.z));
-        }
     }
 }

@@ -7,7 +7,12 @@ using UnityEngine.AI;
 // On top of that it works out where the card hit (head or body) and adds the Deep Impact perk's extra damage.
 public class ZombieStandIn : MonoBehaviour, ICardDamageable
 {
-    public string displayName = "Walker";
+    public string displayName = "Zombie";
+
+    /// The name over the health bar. Walkers and sprinters are both just "Zombie" (their eyes still differ: orange and
+    /// red); the thrower and the Pit Boss keep their own names.
+    public static string ShownName(CasinoZombie.Kind kind) =>
+        kind == CasinoZombie.Kind.Boss ? "Pit Boss" : kind == CasinoZombie.Kind.Thrower ? "Thrower" : "Zombie";
     public float maximumHealth = 30f;
     [Tooltip("A card that passes above this share of the zombie's height is a headshot (0.75 = the top quarter).")]
     [Range(0.5f, 0.95f)] public float headFrom = 0.75f;
@@ -25,7 +30,7 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
     /// size: 1 = the team's zombie size (capsule scale 1.3).
     public static GameObject Create(CasinoZombie.Kind kind, Vector3 position, float size, float health)
     {
-        string n = kind.ToString();
+        string n = ShownName(kind);
         var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         go.name = $"{n} ({health:0} HP)";
         go.transform.localScale = Vector3.one * 1.3f * Mathf.Clamp(size, 0.4f, 2f);
@@ -75,11 +80,13 @@ public class ZombieStandIn : MonoBehaviour, ICardDamageable
         if (kind == CasinoZombie.Kind.Boss) TintModel(model, new Color(0.78f, 0.5f, 0.46f));          // bone stained dark red
         if (eyeGlow > 0f) GlowEyes(model, kind, eyeGlow);
         go.AddComponent<ZombieFootsteps>().stride = kind == CasinoZombie.Kind.Sprinter ? 1.25f : kind == CasinoZombie.Kind.Boss ? 1.1f : 0.8f;
+        go.AddComponent<ZombieVoice>();                             // moans while it walks, snarls while it runs and as it swings (2026-12-14)
+        go.AddComponent<ZombieGrounding>();                         // the planted foot meets the floor (it floated 12-18 cm before)
         var agent = go.AddComponent<NavMeshAgent>();                 // person-sized, in metres (the zombie object itself isn't scaled)
         agent.radius = kind == CasinoZombie.Kind.Boss ? 0.6f : 0.4f; agent.height = tall; agent.baseOffset = 0f;
         agent.speed = 3.5f; agent.acceleration = 8f; agent.angularSpeed = 120f;
         var z = go.AddComponent<ZombieStandIn>();
-        z.displayName = kind == CasinoZombie.Kind.Boss ? "Pit Boss" : kind.ToString(); z.maximumHealth = health; z.CurrentHealth = health;
+        z.displayName = ShownName(kind); z.maximumHealth = health; z.CurrentHealth = health;
         z.boss = kind == CasinoZombie.Kind.Boss;
         return go;
     }

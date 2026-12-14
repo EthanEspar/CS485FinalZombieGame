@@ -481,11 +481,12 @@ public static class ZombieGaitBuilder
         {
             var e = JsonUtility.FromJson<Exported>(File.ReadAllText(file));
             if (e == null || e.frames < 2 || e.bones == null) { log.AppendLine(Path.GetFileName(file) + ": unreadable"); continue; }
-            if (!System.Enum.TryParse<ZombieGaitSet.Tier>(e.tier, out var tier)) { log.AppendLine(e.name + ": name must start with Walk_, Run_, Sprint_ or SuperSprint_"); continue; }
+            if (!System.Enum.TryParse<ZombieGaitSet.Tier>(e.tier, out var tier)) { log.AppendLine(e.name + ": name must start with Walk_, Jog_, Run_, Sprint_ or SuperSprint_"); continue; }
             int n = rig.names.Length; var map = new int[e.bones.Length];
             for (int b = 0; b < e.bones.Length; b++) map[b] = System.Array.IndexOf(rig.names, e.bones[b]);
             float T = e.frames / Mathf.Max(1f, e.fps);
-            var clip = ClipFromPoses(rig, e.name, T, e.frames, (f, P, D) =>
+            float lift = 0f;                                   // added to the hips so the lowest foot stands on the floor, not in it
+            System.Action<int, Vector3[], Quaternion[]> pose = (f, P, D) =>
             {
                 for (int i = 0; i < n; i++) D[i] = Quaternion.identity;
                 for (int b = 0; b < e.bones.Length; b++)
@@ -495,20 +496,33 @@ public static class ZombieGaitBuilder
                     D[i] = new Quaternion(e.rot[k + 1], e.rot[k + 2], e.rot[k + 3], e.rot[k + 0]);
                 }
                 int pel = System.Array.IndexOf(rig.names, "Main_Joint");
-                P[pel] = new Vector3(e.pelvis[f * 3], e.pelvis[f * 3 + 1], e.pelvis[f * 3 + 2]);
+                P[pel] = new Vector3(e.pelvis[f * 3], e.pelvis[f * 3 + 1] + lift, e.pelvis[f * 3 + 2]);
                 for (int i = 0; i < n; i++)
                 {
                     if (i == pel) continue; int p = rig.parent[i]; if (p < 0) continue;
                     P[i] = P[p] + D[p] * (rig.pos[i] - rig.pos[p]);
                 }
-            });
+            };
+            // How far the feet sink below where they stand in the rest pose, at the lowest point of the cycle.
+            {
+                var feet = new List<int>();
+                for (int i = 0; i < n; i++) if (rig.names[i].Contains("Toe") || rig.names[i].Contains("Ball")) feet.Add(i);
+                float restLow = float.MaxValue, clipLow = float.MaxValue;
+                foreach (int i in feet) restLow = Mathf.Min(restLow, rig.pos[i].y);
+                var P0 = new Vector3[n]; var D0 = new Quaternion[n];
+                for (int f = 0; f < e.frames; f++) { pose(f, P0, D0); foreach (int i in feet) clipLow = Mathf.Min(clipLow, P0[i].y); }
+                // Measured in the game on 2026-12-12: where the prefabs put the model, the rest pose's toe joints sit 5 cm under the
+                // floor, and a planted toe joint belongs about 2.5 cm above it. So the lowest toe of the cycle goes 7.5 cm above rest.
+                if (feet.Count > 0) lift = restLow - clipLow + 0.075f / MetresPerUnit;
+            }
+            var clip = ClipFromPoses(rig, e.name, T, e.frames, (f, P, D) => pose(f, P, D));
             string path = BlenderFolder + "/" + e.name + ".anim";
             var old = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
             if (old != null) { EditorUtility.CopySerialized(clip, old); clip = old; } else AssetDatabase.CreateAsset(clip, path);
             float speed = e.groundSpeed > 0.01f ? e.groundSpeed : 15f;
             var pace = Pace(e.travel, e.frames);
             made.Add(new ZombieGaitSet.Gait { name = e.name, tier = tier, armsUp = e.armsUp, clip = clip, groundSpeed = speed, stepLength = speed * T * 0.5f, handMade = true, pace = pace });
-            log.AppendLine(e.name + ": " + tier + (e.armsUp ? " arms up" : " arms down") + ", " + e.frames + " frames, " + (speed * MetresPerUnit).ToString("F2") + " m/s on average"
+            log.AppendLine(e.name + ": " + tier + (e.armsUp ? " arms up" : " arms down") + ", " + e.frames + " frames, " + "hips raised " + (lift * MetresPerUnit * 100f).ToString("F0") + " cm so the feet stand on the floor, " + (speed * MetresPerUnit).ToString("F2") + " m/s on average"
                            + (pace != null ? ", moves at its own pace (slowest " + Mathf.Min(pace).ToString("F2") + "x, fastest " + Mathf.Max(pace).ToString("F2") + "x)" : ", steady speed"));
         }
         var set = AssetDatabase.LoadAssetAtPath<ZombieGaitSet>(SetPath);
@@ -519,8 +533,168 @@ public static class ZombieGaitBuilder
         set.gaits = list.ToArray();
         EditorUtility.SetDirty(set);
         WireController();
+        ImportBlenderAttacks(log);
         AssetDatabase.SaveAssets();
         Debug.Log("[ZombieGaitBuilder] Imported " + made.Count + " animation(s) from Blender:\n" + log);
+    }
+
+    // ------------------------------------------------------------------ attacks and idle from Blender (2026-12-13)
+    // dealer_anim.blend (text attacks_1213) writes Attack_*.json and Idle_*.json to this folder. Each becomes a clip; the
+    // attacks go into their own states (Attack_Dealer_0, _1, _2) picked by the AttackIndex parameter, the idle replaces
+    // the Idle state's clip. Every attack blends in from the walk and back out to it.
+    const string AttackFolder = "Assets/Art/ZombieAnims/BlenderAttacks";
+
+    static void ImportBlenderAttacks(System.Text.StringBuilder log)
+    {
+        if (!Directory.Exists(AttackFolder)) return;
+        var rig = ReadRig(); var attacks = new List<AnimationClip>(); AnimationClip idle = null, barrierIdle = null, tear = null;
+        var brakes = new Dictionary<string, AnimationClip>();
+        var files = Directory.GetFiles(AttackFolder, "*.json"); System.Array.Sort(files);
+        foreach (var file in files)
+        {
+            var e = JsonUtility.FromJson<Exported>(File.ReadAllText(file));
+            if (e == null || e.frames < 2 || e.bones == null) continue;
+            int n = rig.names.Length; var map = new int[e.bones.Length];
+            for (int b = 0; b < e.bones.Length; b++) map[b] = System.Array.IndexOf(rig.names, e.bones[b]);
+            float T = e.frames / Mathf.Max(1f, e.fps); float lift = 0f; int pel = System.Array.IndexOf(rig.names, "Main_Joint");
+            System.Action<int, Vector3[], Quaternion[]> pose = (f, P, D) =>
+            {
+                for (int i = 0; i < n; i++) D[i] = Quaternion.identity;
+                for (int b = 0; b < e.bones.Length; b++) { int i = map[b]; if (i < 0) continue; int k = (b * e.frames + f) * 4; D[i] = new Quaternion(e.rot[k + 1], e.rot[k + 2], e.rot[k + 3], e.rot[k + 0]); }
+                P[pel] = new Vector3(e.pelvis[f * 3], e.pelvis[f * 3 + 1] + lift, e.pelvis[f * 3 + 2]);
+                for (int i = 0; i < n; i++) { if (i == pel) continue; int p = rig.parent[i]; if (p < 0) continue; P[i] = P[p] + D[p] * (rig.pos[i] - rig.pos[p]); }
+            };
+            {   // the same foot rule as the walks: the lowest toe stands where the walks put a planted toe
+                var feet = new List<int>(); for (int i = 0; i < n; i++) if (rig.names[i].Contains("Toe") || rig.names[i].Contains("Ball")) feet.Add(i);
+                float restLow = float.MaxValue, clipLow = float.MaxValue; foreach (int i in feet) restLow = Mathf.Min(restLow, rig.pos[i].y);
+                var P0 = new Vector3[n]; var D0 = new Quaternion[n];
+                for (int f = 0; f < e.frames; f++) { pose(f, P0, D0); foreach (int i in feet) clipLow = Mathf.Min(clipLow, P0[i].y); }
+                if (feet.Count > 0) lift = restLow - clipLow + 0.075f / MetresPerUnit;
+            }
+            bool isIdle = e.name.StartsWith("Idle"), isTear = e.name.StartsWith("Tear"), isBrake = e.name.StartsWith("Brake");
+            var clip = ClipFromPoses(rig, e.name, T, e.frames, (f, P, D) => pose(f, P, D));
+            var st = AnimationUtility.GetAnimationClipSettings(clip); st.loopTime = isIdle; AnimationUtility.SetAnimationClipSettings(clip, st);
+            string path = AttackFolder + "/" + e.name + ".anim";
+            var old = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+            if (old != null) { EditorUtility.CopySerialized(clip, old); clip = old; } else AssetDatabase.CreateAsset(clip, path);
+            if (isIdle && e.name.Contains("Barrier")) barrierIdle = clip; else if (isIdle) idle = clip; else if (isTear) tear = clip; else if (isBrake) brakes[e.name] = clip; else attacks.Add(clip);
+            log.AppendLine(e.name + ": " + (isIdle ? "idle" : isTear ? "board pull" : isBrake ? "brake into a swing" : "attack") + ", " + T.ToString("F2") + " s");
+        }
+        var ctrl = AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
+        if (ctrl == null || attacks.Count == 0) return;
+        if (!System.Array.Exists(ctrl.parameters, p => p.name == "AttackIndex")) ctrl.AddParameter("AttackIndex", AnimatorControllerParameterType.Int);
+        var sm = ctrl.layers[0].stateMachine;
+        AnimatorState Find(string nm) { foreach (var c in sm.states) if (c.state.name == nm) return c.state; return null; }
+        AnimatorState walk = Find("Walk1"), idleState = Find("Idle"), ethan = Find("Attack_01");
+        if (idle != null && idleState != null) idleState.motion = idle;
+        // Ethan's attack stays for throwers ("Throw"); the "Attack" trigger now goes to ours
+        foreach (var t in sm.anyStateTransitions)
+            if (t.destinationState == ethan && System.Array.Exists(t.conditions, c => c.parameter == "Attack")) sm.RemoveAnyStateTransition(t);
+        for (int i = 0; i < 16; i++) { var oldS = Find("Attack_Dealer_" + i); if (oldS != null) sm.RemoveState(oldS); }
+        for (int i = 0; i < attacks.Count; i++)
+        {
+            var s = sm.AddState("Attack_Dealer_" + i, new Vector3(600, 120 + 60 * i, 0)); s.motion = attacks[i];
+            var tin = sm.AddAnyStateTransition(s); tin.AddCondition(AnimatorConditionMode.If, 0, "Attack"); tin.AddCondition(AnimatorConditionMode.Equals, i, "AttackIndex");
+            tin.hasFixedDuration = true; tin.duration = 0.2f; tin.canTransitionToSelf = false; tin.hasExitTime = false;
+            if (walk != null) { var w = s.AddTransition(walk); w.AddCondition(AnimatorConditionMode.Greater, 0.1f, "Speed"); w.hasExitTime = true; w.exitTime = 0.82f; w.hasFixedDuration = true; w.duration = 0.25f; }
+            if (idleState != null) { var d = s.AddTransition(idleState); d.hasExitTime = true; d.exitTime = 0.9f; d.hasFixedDuration = true; d.duration = 0.2f; }
+        }
+        // at the barrier: a stance of its own while it waits (BarrierIdle, while the Tearing bool is on) and our board pull
+        var tearState = Find("TearBoard");
+        if (tear != null && tearState != null)
+        {
+            tearState.motion = tear;
+            foreach (var t in sm.anyStateTransitions) if (t.destinationState == tearState) { t.hasFixedDuration = true; t.duration = 0.15f; t.canTransitionToSelf = false; }
+        }
+        if (barrierIdle != null)
+        {
+            var old = Find("BarrierIdle"); if (old != null) sm.RemoveState(old);
+            var b = sm.AddState("BarrierIdle", new Vector3(600, 360, 0)); b.motion = barrierIdle;
+            foreach (var from in new[] { idleState, walk })
+            {
+                if (from == null) continue;
+                foreach (var t in from.transitions) if (t.destinationState == null) from.RemoveTransition(t);
+                var go = from.AddTransition(b); go.AddCondition(AnimatorConditionMode.If, 0, "Tearing"); go.hasExitTime = false; go.hasFixedDuration = true; go.duration = 0.35f;
+                from.transitions = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OrderBy(from.transitions, t => t.destinationState == b ? 0 : 1));
+            }
+            if (idleState != null) { var back = b.AddTransition(idleState); back.AddCondition(AnimatorConditionMode.IfNot, 0, "Tearing"); back.hasExitTime = false; back.hasFixedDuration = true; back.duration = 0.3f; }
+            if (tearState != null)
+            {
+                foreach (var t in tearState.transitions) if (t.destinationState == b) tearState.RemoveTransition(t);
+                var after = tearState.AddTransition(b); after.AddCondition(AnimatorConditionMode.If, 0, "Tearing"); after.hasExitTime = true; after.exitTime = 0.9f; after.hasFixedDuration = true; after.duration = 0.2f;
+                tearState.transitions = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OrderBy(tearState.transitions, t => t.destinationState == b ? 0 : 1));
+            }
+        }
+        WireAttackTransitions(ctrl, sm, rig, attacks, brakes, walk, idleState, log);
+        EditorUtility.SetDirty(ctrl);
+        log.AppendLine((tear != null ? "board pull on TearBoard, " : "") + (barrierIdle != null ? "barrier stance (BarrierIdle), " : "") + attacks.Count + " attacks in the Animator (AttackIndex 0.." + (attacks.Count - 1) + ")" + (idle != null ? ", limp idle on the Idle state" : ""));
+    }
+
+    // ------------------------------------------------------------------ jog/run into a swing (2026-12-14)
+    // Brakes: states Brake_0..3 (jog left foot, jog right, run left, run right), entered from any state on the Brake trigger
+    // with BrakeIndex, played at BrakeRate (CasinoZombie matches it to the zombie's speed). The swing's Attack trigger follows.
+    // Swing on the move: the attacks again on an "UpperAttack" layer masked to Stomach and everything above it, so the legs
+    // keep the jog or run underneath. The layer's weight is 0 except while CasinoZombie swings on the move.
+    static void AddParam(AnimatorController ctrl, string name, AnimatorControllerParameterType type, float def = 0f)
+    {
+        if (System.Array.Exists(ctrl.parameters, p => p.name == name)) return;
+        ctrl.AddParameter(new AnimatorControllerParameter { name = name, type = type, defaultFloat = def });
+    }
+
+    static void WireAttackTransitions(AnimatorController ctrl, AnimatorStateMachine sm, Rig rig, List<AnimationClip> attacks,
+                                      Dictionary<string, AnimationClip> brakes, AnimatorState walk, AnimatorState idleState, System.Text.StringBuilder log)
+    {
+        AnimatorState Find(string nm) { foreach (var c in sm.states) if (c.state.name == nm) return c.state; return null; }
+        for (int i = 0; i < 8; i++) { var oldS = Find("Brake_" + i); if (oldS != null) sm.RemoveState(oldS); }
+        int nb = 0;
+        if (brakes.Count > 0)
+        {
+            AddParam(ctrl, "Brake", AnimatorControllerParameterType.Trigger);
+            AddParam(ctrl, "BrakeIndex", AnimatorControllerParameterType.Int);
+            AddParam(ctrl, "BrakeRate", AnimatorControllerParameterType.Float, 1f);
+            string[] order = { "Brake_Jog_Dealer_L", "Brake_Jog_Dealer_R", "Brake_Run_Dealer_L", "Brake_Run_Dealer_R" };
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (!brakes.TryGetValue(order[i], out var clip)) continue;
+                var s = sm.AddState("Brake_" + i, new Vector3(850, 120 + 60 * i, 0)); s.motion = clip;
+                s.speedParameter = "BrakeRate"; s.speedParameterActive = true; nb++;
+                var tin = sm.AddAnyStateTransition(s); tin.AddCondition(AnimatorConditionMode.If, 0, "Brake"); tin.AddCondition(AnimatorConditionMode.Equals, i, "BrakeIndex");
+                tin.hasFixedDuration = true; tin.duration = 0.1f; tin.canTransitionToSelf = false; tin.hasExitTime = false;
+                if (walk != null) { var w = s.AddTransition(walk); w.AddCondition(AnimatorConditionMode.Greater, 0.1f, "Speed"); w.hasExitTime = true; w.exitTime = 1f; w.hasFixedDuration = true; w.duration = 0.25f; }
+                if (idleState != null) { var d = s.AddTransition(idleState); d.hasExitTime = true; d.exitTime = 1f; d.hasFixedDuration = true; d.duration = 0.2f; }
+            }
+        }
+        // the upper-body layer
+        var layers = ctrl.layers;
+        for (int i = layers.Length - 1; i > 0; i--) if (layers[i].name == "UpperAttack") ctrl.RemoveLayer(i);
+        if (attacks.Count == 0) { log.AppendLine(nb + " brakes"); return; }
+        string maskPath = AttackFolder + "/UpperBody.mask";
+        var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(maskPath);
+        if (mask == null) { mask = new AvatarMask(); AssetDatabase.CreateAsset(mask, maskPath); }
+        for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++) mask.SetHumanoidBodyPartActive((AvatarMaskBodyPart)i, false);
+        int stomach = System.Array.IndexOf(rig.names, "Stomach"), up = 0;
+        mask.transformCount = rig.names.Length;
+        for (int i = 0; i < rig.names.Length; i++)
+        {
+            bool on = false; for (int j = i; j >= 0; j = rig.parent[j]) if (j == stomach) { on = true; break; }
+            mask.SetTransformPath(i, rig.paths[i]); mask.SetTransformActive(i, on); if (on) up++;
+        }
+        EditorUtility.SetDirty(mask);
+        AddParam(ctrl, "MoveAttack", AnimatorControllerParameterType.Trigger);
+        ctrl.AddLayer("UpperAttack");
+        layers = ctrl.layers; int li = layers.Length - 1;
+        layers[li].avatarMask = mask; layers[li].defaultWeight = 0f; layers[li].blendingMode = AnimatorLayerBlendingMode.Override;
+        ctrl.layers = layers;
+        var usm = ctrl.layers[li].stateMachine;
+        var none = usm.AddState("UpperNone", new Vector3(300, 0, 0)); none.writeDefaultValues = false; usm.defaultState = none;
+        for (int i = 0; i < attacks.Count; i++)
+        {
+            var s = usm.AddState("MoveAttack_Dealer_" + i, new Vector3(600, 60 * i, 0)); s.motion = attacks[i]; s.writeDefaultValues = false;
+            var tin = usm.AddAnyStateTransition(s); tin.AddCondition(AnimatorConditionMode.If, 0, "MoveAttack"); tin.AddCondition(AnimatorConditionMode.Equals, i, "AttackIndex");
+            tin.hasFixedDuration = true; tin.duration = 0.12f; tin.canTransitionToSelf = false; tin.hasExitTime = false;
+            var back = s.AddTransition(none); back.hasExitTime = true; back.exitTime = 0.9f; back.hasFixedDuration = true; back.duration = 0.2f;
+        }
+        log.AppendLine(nb + " brakes (Brake_0..3), " + attacks.Count + " swings on the move on layer UpperAttack (" + up + " upper-body joints)");
     }
 
     // How fast the body moves on each frame, as a share of its average speed (from the root's in-place keys in Blender).
@@ -679,6 +853,55 @@ public static class ZombieGaitBuilder
                     s.state.speedParameter = "MoveRate"; s.state.speedParameterActive = true;
                     EditorUtility.SetDirty(s.state);
                 }
+        WireMoveSlots(ctrl);
         EditorUtility.SetDirty(ctrl);
+    }
+
+    // Movement states (ZombieMovementAI, 2026-12-13): Walk1 and Run play one blend of three placeholder clips, MoveSlot_Walk,
+    // MoveSlot_Jog and MoveSlot_Sprint, on the MoveState parameter (0, 1, 2). Each zombie's override controller puts its own
+    // walk, jog and sprint animation in the slots, and CasinoZombie moves MoveState to crossfade between them.
+    // The clips Walk1 and Run had before are kept on the gait set as the fallback for a slot with no animation.
+    const string SlotFolder = "Assets/Art/ZombieAnims/MoveSlots";
+    static void WireMoveSlots(AnimatorController ctrl)
+    {
+        if (!System.Array.Exists(ctrl.parameters, p => p.name == "MoveState"))
+            ctrl.AddParameter(new AnimatorControllerParameter { name = "MoveState", type = AnimatorControllerParameterType.Float, defaultFloat = 0f });
+        var set = AssetDatabase.LoadAssetAtPath<ZombieGaitSet>(SetPath);
+        AnimatorState walk = null, run = null;
+        foreach (var c in ctrl.layers[0].stateMachine.states) { if (c.state.name == "Walk1") walk = c.state; if (c.state.name == "Run") run = c.state; }
+        if (walk == null) return;
+        if (set != null)
+        {
+            if (walk.motion is AnimationClip wc && !wc.name.StartsWith("MoveSlot")) set.fallbackWalk = wc;
+            if (run != null && run.motion is AnimationClip rc && !rc.name.StartsWith("MoveSlot")) set.fallbackRun = rc;
+            if (set.fallbackRun == null) set.fallbackRun = set.fallbackWalk;
+            EditorUtility.SetDirty(set);
+        }
+        if (!AssetDatabase.IsValidFolder(SlotFolder)) AssetDatabase.CreateFolder("Assets/Art/ZombieAnims", "MoveSlots");
+        var slots = new AnimationClip[3]; string[] names = { "MoveSlot_Walk", "MoveSlot_Jog", "MoveSlot_Sprint" };
+        for (int i = 0; i < 3; i++)
+        {
+            string path = SlotFolder + "/" + names[i] + ".anim";
+            slots[i] = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+            if (slots[i] == null)
+            {
+                slots[i] = new AnimationClip { name = names[i], frameRate = 30f };
+                slots[i].SetCurve("", typeof(Transform), "localScale.x", AnimationCurve.Constant(0f, 1f, 1f));      // a placeholder, always overridden
+                var st = AnimationUtility.GetAnimationClipSettings(slots[i]); st.loopTime = true; AnimationUtility.SetAnimationClipSettings(slots[i], st);
+                AssetDatabase.CreateAsset(slots[i], path);
+            }
+        }
+        var tree = walk.motion as BlendTree;
+        if (tree == null || tree.name != "Move")
+        {
+            tree = new BlendTree { name = "Move", hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(tree, ctrl);
+        }
+        tree.blendType = BlendTreeType.Simple1D; tree.blendParameter = "MoveState"; tree.useAutomaticThresholds = false;
+        tree.children = new ChildMotion[0];
+        for (int i = 0; i < 3; i++) tree.AddChild(slots[i], i);
+        EditorUtility.SetDirty(tree);
+        walk.motion = tree; EditorUtility.SetDirty(walk);
+        if (run != null) { run.motion = tree; EditorUtility.SetDirty(run); }
     }
 }

@@ -606,3 +606,85 @@ MonoBehaviour:
     stepLength: 12.285549
     handMade: 0
     pace: []
+  - name: Jog_ArmsDown_Dealer_Hunch
+    tier: 4
+    armsUp: 0
+    clip: {fileID: 7400000, guid: e4f804f5b592d4faabeda8dbf519d530, type: 2}
+    groundSpeed: 15.073
+    stepLength: 5.526767
+    handMade: 1
+    pace: []
+  - name: Jog_ArmsDown_Dealer_Reach
+    tier: 4
+    armsUp: 0
+    clip: {fileID: 7400000, guid: cf626c7511def4578beb5d15566ac5ff, type: 2}
+    groundSpeed: 14.652
+    stepLength: 4.6398
+    handMade: 1
+    pace: []
+  - name: Jog_ArmsDown_Dealer_Stagger
+    tier: 4
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 9d8927d11c22e4410837e8b14bf00296, type: 2}
+    groundSpeed: 13.257
+    stepLength: 4.63995
+    handMade: 1
+    pace: []
+  - name: Jog_ArmsDown_Dealer_Starter
+    tier: 4
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 692a573251f604817b2dd56766a1a744, type: 2}
+    groundSpeed: 14.65227
+    stepLength: 4.6398854
+    handMade: 1
+    pace: []
+  - name: Run_ArmsDown_Dealer_Charge
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: e8e0150045fb247d58742d371e6c6d17, type: 2}
+    groundSpeed: 25.705
+    stepLength: 6.42625
+    handMade: 1
+    pace: []
+  - name: Run_ArmsDown_Dealer_Flail
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: d39bd0a8755e541da9f02d3bb5ee602e, type: 2}
+    groundSpeed: 24.044
+    stepLength: 6.011
+    handMade: 1
+    pace: []
+  - name: Run_ArmsDown_Dealer_Pump
+    tier: 1
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 1a793169fac1f4c7a84d0be73765a825, type: 2}
+    groundSpeed: 27.456
+    stepLength: 6.864
+    handMade: 1
+    pace: []
+  - name: Walk_ArmsDown_Dealer
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: c91d142c699c4473092d74396a469ac0, type: 2}
+    groundSpeed: 5.4651475
+    stepLength: 3.8256032
+    handMade: 1
+    pace: []
+  - name: Walk_ArmsDown_Dealer_Drag
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: 6d6490ad717dc45d89f7047455d17471, type: 2}
+    groundSpeed: 4.3082166
+    stepLength: 3.4465733
+    handMade: 1
+    pace: []
+  - name: Walk_ArmsDown_Dealer_Lurch
+    tier: 0
+    armsUp: 0
+    clip: {fileID: 7400000, guid: a8b2ffe722c764d0587d3b4848497c5a, type: 2}
+    groundSpeed: 7.852256
+    stepLength: 4.4496117
+    handMade: 1
+    pace: []
+  fallbackWalk: {fileID: 1827226128182048838, guid: 8e61f9d361d45b247a38ffd0715ab1e1, type: 3}
+  fallbackRun: {fileID: 1827226128182048838, guid: 8d6fe84113db7ff4583ca3cf7831b8ad, type: 3}

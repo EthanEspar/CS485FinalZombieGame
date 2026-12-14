@@ -12,8 +12,8 @@ using UnityEngine.SceneManagement;
 // Wires the whole gameplay layer into the open Casino scene, by object name. Safe to run again after every re-import:
 // it reuses what it made last time (everything lives under one object called GEN_Gameplay) and keeps prices you changed.
 //   - the elevator, its buttons and its debris (runs Set Up Elevator And Debris first)
-//   - a ZombieBarrier on each boarded doorway (17 rooms, plus the two in the elevator shaft), with its boards, its hidden spawn point and a repair trigger
-//   - a BuyableDoor on every double door: Bar and Card Room 1000, the rest 1250, Staff Stairs one-way,
+//   - a ZombieBarrier on each boarded doorway (every spawn room, plus the two in the elevator shaft), with its boards, its hidden spawn point and a repair trigger
+//   - a BuyableDoor on every double door: Bar and Card Room 1000, the rest 1250,
 //     the Showroom door locked until the slot machine is rebuilt
 //   - the stair debris at the entrance: 750
 //   - the slot machine quest: three parts to pick up, then hold E on the broken machine
@@ -39,12 +39,14 @@ public static class GameplaySetup
         new DoorDef("Card Room", "G_CardRoomDoor", "G_CardRoomDoor_BuyPoint", 1000),
         new DoorDef("Showroom", "G_ShowroomDoor", "G_Quest_Machine", 0, l: true),
         new DoorDef("Auditorium", "G_Door_Auditorium", "G_Door_Auditorium_BuyPoint", 1250),
-        new DoorDef("Devil's Den", "G_Door_DevilsDen", "G_Door_DevilsDen_BuyPoint", 1250),
-        new DoorDef("Kitchen", "G_Door_Kitchen", "G_Door_Kitchen_BuyPoint", 1250),
-        new DoorDef("Receiving", "G_Door_Receiving", "G_Door_Receiving_BuyPoint", 1250),
-        new DoorDef("Boiler Room", "G_Door_BoilerRoom", "G_Door_BoilerRoom_BuyPoint", 1250),
-        new DoorDef("Scene Shop", "G_Door_SceneShop", "G_Door_SceneShop_BuyPoint", 1250),
-        new DoorDef("Staff Stairs", "G_Door_StaffStairs", "G_Door_StaffStairs_BuyPoint", 1250, o: true),
+        new DoorDef("Prop Room", "G_Door_PropStairs", "G_Door_PropStairs_BuyPoint", 1250),
+        new DoorDef("Kitchen", "G_Door_PropKitchen", "G_Door_PropKitchen_BuyPoint", 1250),
+        new DoorDef("Storage Room", "G_Door_KitchenStorage", "G_Door_KitchenStorage_BuyPoint", 1250),
+        new DoorDef("Bar Storage", "G_Door_StorageBar", "G_Door_StorageBar_BuyPoint", 1250),
+        new DoorDef("Dressing Room", "G_Door_StageDressing", "G_Door_StageDressing_BuyPoint", 1250),
+        new DoorDef("Speakeasy", "G_Door_DressingSpeakeasy", "G_Door_DressingSpeakeasy_BuyPoint", 1250),
+        new DoorDef("Coat Room", "G_Door_SpeakeasyCoat", "G_Door_SpeakeasyCoat_BuyPoint", 1250),
+        new DoorDef("Cloakroom", "G_Door_CoatCard", "G_Door_CoatCard_BuyPoint", 1250),
     };
 
     // perk id in the model (G_Perk_<id>_Machine), the perk, its price, how many times it can be bought (0 = no limit)
@@ -190,6 +192,33 @@ public static class GameplaySetup
             log.Add($"{label}: {bd.cost}");
         }
 
+        // ---------------------------------------------------------------- the stage curtain
+        // Closed and solid until the slot machine is rebuilt (StageCurtain.cs), so the stage is no back way into the theater.
+        {
+            Transform curtL = T("G_StageCurtain_L"), curtR = T("G_StageCurtain_R"), curtClip = T("G_StageCurtain_Clip");
+            var rendL = curtL != null ? curtL.GetComponent<Renderer>() : null; var rendR = curtR != null ? curtR.GetComponent<Renderer>() : null;
+            if (rendL == null || rendR == null || curtClip == null) missing.Add("stage curtain");
+            else
+            {
+                var cb = rendL.bounds; cb.Encapsulate(rendR.bounds);
+                var curtGo = Child(root, "StageCurtain");
+                curtGo.transform.SetPositionAndRotation(cb.center, Quaternion.identity);
+                var curtain = Get<StageCurtain>(curtGo);
+                curtain.left = curtL; curtain.right = curtR; curtain.quest = Object.FindAnyObjectByType<SlotMachineQuest>();
+                var curtCol = MeshBox(curtClip, 0f, false);
+                var clipRend = curtClip.GetComponent<Renderer>(); if (clipRend != null) clipRend.enabled = false;
+                curtain.blockers = curtCol != null ? new Collider[] { curtCol } : new Collider[0];
+                var curtObs = Get<NavMeshObstacle>(curtGo);
+                curtObs.shape = NavMeshObstacleShape.Box; curtObs.center = Vector3.zero; curtObs.size = new Vector3(cb.size.x, cb.size.y, 1.0f);
+                curtObs.carving = true; curtObs.carveOnlyStationary = false;
+                curtain.obstacle = curtObs;
+                curtain.behind = barriers.FindAll(sb => sb != null && (sb.name.Contains("StageLeft") || sb.name.Contains("StageRight"))).ToArray();
+                if (curtain.behind.Length != 2) missing.Add("the two stage barriers for the curtain (found " + curtain.behind.Length + ")");
+                ignore.Add(curtL); ignore.Add(curtR); ignore.Add(curtClip); movers.Add(curtL); movers.Add(curtR);
+                log.Add("stage curtain: closed, and the two stage barriers sealed off, until the slot machine is rebuilt");
+            }
+        }
+
         // ---------------------------------------------------------------- the casino's front doors
         // The Gameplay model is imported without colliders, so the boarded-up glass doors at the entrance need a solid box
         // of their own or the player walks straight out onto the street. (The ending will open them later.)
@@ -249,6 +278,7 @@ public static class GameplaySetup
         // ---------------------------------------------------------------- rounds + spawning
         var dgo = Child(root, "ZombieDirector");
         var director = Get<ZombieDirector>(dgo);
+        Get<ZombieMovementAI>(dgo);                // Black Ops 1-style movement: every setting on this one component
         director.barriers = barriers.ToArray();
         director.floorSpawns = all.Where(t => t.name.StartsWith("G_Showroom_FloorSpawn_")).OrderBy(t => t.name).ToArray();
         var fpc = Object.FindAnyObjectByType<FirstPersonController>();

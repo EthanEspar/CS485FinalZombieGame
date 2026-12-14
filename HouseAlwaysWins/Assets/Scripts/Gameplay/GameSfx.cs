@@ -18,8 +18,12 @@ using UnityEngine;
        Deny       F pressed on something the player can't afford (a door, debris, a perk): PlayerPoints.Deny
    Sounds with several takes are numbered (ZombieStep1, ZombieStep2, ...) and played with PlayAny / PlayAnyAt, which pick
    one at random and never the same one twice running. Placeholders made by tools/audio/zombie_sfx.py:
-       ZombieStep1-4    a zombie's footstep (ZombieFootsteps, heard near the player only)
-       ZombieDeath1-3   a zombie dying (CasinoZombie.Die)
+       ZombieStep1-4    a zombie's footstep (ZombieFootsteps, heard near the player only). Removed 2026-12-13 (they were
+                        bone knocks; kept in Assets/Art/Audio_Removed): zombies are silent until new ZombieStep files are added
+       ZombieDeath1-3   a zombie dying (CasinoZombie.Die). Since 2026-12-14 made from CC0 recordings (tools/audio/zombie_voices.py):
+                        a long groan that sags and gives out, then the body hitting the floor. The synthesised ones are in
+                        Assets/Art/Audio_Removed (ZombieDeath_Synth1-3)
+       ZombieGroan1-6   a walker's moan, ZombieSnarl1-7 a runner's snarl (ZombieVoice; also made by zombie_voices.py)
        BoardTear1-3     a zombie pulling a board off a barrier (ZombieBarrier.TearBoard)
        CardThrow1-3     the player throwing a card (CardWeaponBridge) */
 public static class GameSfx

@@ -6,21 +6,27 @@ using UnityEngine;
    that have been left several rooms behind.
     - The room boxes are the ones in Assets/Resources/AreaVisibility.json (the same file AreaCuller reads).
     - The doorway list below says which rooms open onto each other. It was checked against the baked
-      NavMesh on 2026-12-03. If a room or doorway is added to the map, add it here too. */
+      NavMesh on 2026-12-03 and redone for the new wing on 2026-12-11. If a room or doorway is added to the map, add it here too. */
 public static class RoomMap
 {
     // rooms joined by a doorway (a buyable door, a barrier, or an open arch)
     static readonly string[,] Doorways =
     {
         { "Entrance", "GameFloor" }, { "GameFloor", "Bar" }, { "GameFloor", "CardRoom" }, { "GameFloor", "Showroom" },
-        { "Bar", "StaffStairs" }, { "StaffStairs", "Den" }, { "Den", "Kitchen" }, { "Kitchen", "Receiving" },
-        { "Receiving", "Boiler" }, { "Boiler", "SceneShop" }, { "SceneShop", "Theater" }, { "Theater", "Foyer" },
-        { "Showroom", "Elevator" }, { "Elevator", "Foyer" },
+        { "Showroom", "Elevator" }, { "Elevator", "Foyer" }, { "Foyer", "Theater" },
+        // the new wing (2026-12-11): west side Stage - Prop Room - Kitchen - Storage - Bar, east side Stage - Dressing Room - Speakeasy - Coat Room - Card Room
+        { "Theater", "PropStairs" }, { "PropStairs", "PropRoom" }, { "PropRoom", "Kitchen" }, { "Kitchen", "Storage" }, { "Storage", "Bar" },
+        { "Theater", "Dressing" }, { "Dressing", "Speakeasy" }, { "Speakeasy", "CoatRoom" }, { "CoatRoom", "CardRoom" },
         // the spawn rooms behind the barriers
         { "Entrance", "CoatCheck" }, { "Entrance", "Security" }, { "GameFloor", "CountRoom" }, { "Bar", "Restrooms" },
-        { "CardRoom", "Cashier" }, { "CardRoom", "DealerLounge" }, { "Foyer", "BoxOffice" }, { "Foyer", "Ushers" },
-        { "Theater", "FireExitW" }, { "Theater", "FireExitE" }, { "Theater", "DressingA" }, { "Theater", "DressingB" },
-        { "SceneShop", "PropStorage" }, { "Boiler", "CoalBunker" }, { "Kitchen", "WalkInFreezer" }, { "Den", "WineCellar" },
+        { "CardRoom", "Cashier" }, { "Foyer", "BoxOffice" }, { "Foyer", "Ushers" },
+        { "Theater", "FireExitW" }, { "Theater", "FireExitE" }, { "Theater", "StageLeft" }, { "Theater", "StageRight" },
+        { "PropRoom", "PropLoft" }, { "PropRoom", "PropWings" },
+        { "Kitchen", "KitchenPantry" }, { "Kitchen", "KitchenFreezer" }, { "Kitchen", "KitchenScullery" },
+        { "Storage", "StorageDock" }, { "Storage", "StorageCellar" },
+        { "Dressing", "DressingWardrobe" }, { "Dressing", "DressingMakeup" }, { "Dressing", "DressingShowers" },
+        { "Speakeasy", "SpeakeasyCellar" }, { "Speakeasy", "SpeakeasyBackRoom" }, { "Speakeasy", "SpeakeasyKegRoom" },
+        { "CoatRoom", "CoatLostFound" }, { "CoatRoom", "CoatOffice" },
     };
 
     /// What Hops returns for rooms that aren't connected, or aren't known.

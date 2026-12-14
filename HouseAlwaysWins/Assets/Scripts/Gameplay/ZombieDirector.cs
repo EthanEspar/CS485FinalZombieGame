@@ -115,6 +115,8 @@ public class ZombieDirector : MonoBehaviour
     public float headshotDamage = 2f;
 
     public bool editorKillKey = true;
+    [Tooltip("Editor only: F5 skips to the next round (the zombies left go without points, the rest of the round isn't spawned).")]
+    public bool editorSkipRoundKey = true;
 
     // The setup menu raises this when it has brought the numbers above up to date, so that running it
     // again later doesn't undo your own tuning.
@@ -127,6 +129,8 @@ public class ZombieDirector : MonoBehaviour
     public int Kills { get; private set; }
     public int Headshots { get; private set; }
     public int Alive => _alive.Count;
+    /// Zombies of this round not spawned yet (including ones that were taken away and will come back).
+    public int StillToSpawn => _toSpawn;
     /// How many stuck zombies have been spawned again this game.
     public int Respawned { get; private set; }
     /// How many zombies were moved up because the player left them behind.
@@ -236,6 +240,7 @@ public class ZombieDirector : MonoBehaviour
 
 #if UNITY_EDITOR
         if (editorKillKey && Keyboard.current != null && Keyboard.current.f2Key.wasPressedThisFrame) KillNearest();
+        if (editorSkipRoundKey && Keyboard.current != null && Keyboard.current.f5Key.wasPressedThisFrame) SkipRound();
 #endif
     }
 
@@ -333,6 +338,25 @@ public class ZombieDirector : MonoBehaviour
         _alive.Clear();
     }
 
+    /// Debug (F5 in the editor, or House Always Wins > Debug: Skip Round): ends this round at once and starts the next.
+    /// The zombies still out are taken away without points, the ones not spawned yet never come, and there is no
+    /// between-rounds pause. Zombies already playing their death stay until it ends.
+    public void SkipRound()
+    {
+        if (PlayerHealth.Instance != null && PlayerHealth.Instance.IsDead) return;
+        if (GameEnding.Won) return;
+        _toSpawn = 0; _bossPending = false; _returning.Clear();
+        foreach (var z in _alive.ToArray())
+        {
+            if (z == null || !z.enabled) continue;
+            z.removedQuietly = true;                                    // (its OnDestroy lets go of its barrier)
+            Destroy(z.gameObject);
+        }
+        _alive.Clear();
+        Debug.Log($"[ZombieDirector] Round {Round} skipped (debug).");
+        StartNextRound();
+    }
+
     /// A zombie that is stuck: take it away without points and spawn it again from a barrier.
     public void Respawn(CasinoZombie z)
     {
@@ -343,7 +367,7 @@ public class ZombieDirector : MonoBehaviour
 
     // A zombie taken away without a kill has to be spawned again. A boss comes back as the boss, at once.
     // It comes back as the same kind with the health it had left: leaving a wounded zombie behind doesn't heal it.
-    struct Returning { public CasinoZombie.Kind kind; public float health; public ZombieGaitSet.Tier tier; }
+    struct Returning { public CasinoZombie.Kind kind; public float health; public ZombieGaitSet.Tier tier; public CasinoZombie.MoveState move; public float moveValue; }
     readonly List<Returning> _returning = new List<Returning>();
     float _bossHealthLeft = -1f;
     void Requeue(CasinoZombie z)
@@ -352,7 +376,7 @@ public class ZombieDirector : MonoBehaviour
         var body = z.GetComponent<ZombieStandIn>();
         float left = body != null ? body.CurrentHealth : -1f;
         if (z.kind == CasinoZombie.Kind.Boss) { _bossPending = true; _bossAfter = 0; _bossHealthLeft = left; }
-        else if (left > 0f) _returning.Add(new Returning { kind = z.kind, health = left, tier = z.tier });
+        else if (left > 0f) _returning.Add(new Returning { kind = z.kind, health = left, tier = z.tier, move = z.moveState, moveValue = z.movementValue });
     }
 
     // The player's spot on the NavMesh. In the elevator car (which has no NavMesh) it is the doorway on the floor
@@ -399,7 +423,7 @@ public class ZombieDirector : MonoBehaviour
         if (barriers != null)
             foreach (var b in barriers)
             {
-                if (b == null || b.spawnPoint == null) continue;
+                if (b == null || b.spawnPoint == null || b.sealedOff) continue;
                 if (b.InElevator)
                 {
                     float walk = ElevatorBarrierWalk(b);
@@ -551,9 +575,9 @@ public class ZombieDirector : MonoBehaviour
         bool bossNow = _bossPending && _spawnedInRound >= _bossAfter;
         // zombies that were taken away come back first, as they were
         float healthLeft = -1f;
-        CasinoZombie.Kind kind; ZombieGaitSet.Tier? tier = null;
+        CasinoZombie.Kind kind; ZombieGaitSet.Tier? tier = null; CasinoZombie.MoveState? move = null; float moveValue = -1f;
         if (bossNow) { kind = CasinoZombie.Kind.Boss; healthLeft = _bossHealthLeft; _bossHealthLeft = -1f; }
-        else if (_returning.Count > 0) { kind = _returning[0].kind; healthLeft = _returning[0].health; tier = _returning[0].tier; _returning.RemoveAt(0); }
+        else if (_returning.Count > 0) { kind = _returning[0].kind; healthLeft = _returning[0].health; tier = _returning[0].tier; if (_returning[0].moveValue >= 0f) { move = _returning[0].move; moveValue = _returning[0].moveValue; } _returning.RemoveAt(0); }
         else kind = PickKind();
         var go = MakeZombie(kind, at);
         if (healthLeft > 0f) { var body = go.GetComponent<ZombieStandIn>(); if (body != null) body.RestoreHealth(healthLeft); }
@@ -561,6 +585,14 @@ public class ZombieDirector : MonoBehaviour
         if (z == null) z = go.AddComponent<CasinoZombie>();
         z.Init(kind, pickB, player, playerSpeed, zombieSpeed, stuckSeconds);
         z.SetTier(tier ?? PickTier(kind));
+        // movement state: Black Ops 1 style from the round (ZombieMovementAI), else from the speed tier as before
+        if (ZombieMovementAI.Active && kind != CasinoZombie.Kind.Boss)
+        {
+            if (move == null) move = ZombieMovementAI.Instance.RollState(Round, out moveValue);
+            z.movementValue = moveValue; z.SetMoveState(move.Value, true);
+        }
+        else z.SetMoveState(z.tier == ZombieGaitSet.Tier.Walk ? CasinoZombie.MoveState.Walking
+                          : z.tier == ZombieGaitSet.Tier.Jog ? CasinoZombie.MoveState.Jogging : CasinoZombie.MoveState.Sprinting, true);
         _alive.Add(z);
         _spawnedInRound++;
         if (bossNow) BossArrives();
@@ -585,6 +617,10 @@ public class ZombieDirector : MonoBehaviour
     }
 
     [Header("Speed tiers (Black Ops 3 style)")]
+    [Tooltip("Walkers start jogging from this round (a jog: between the walk and the run).")]
+    public int jogFromRound = 4;
+    [Tooltip("Share of the walkers that jog in jogFromRound, growing to jogShareLate by the last round with walkers.")]
+    [Range(0f, 1f)] public float jogShareEarly = 0.25f, jogShareLate = 0.75f;
     [Tooltip("Sprinters and throwers run until this round, then some sprint.")]
     public int sprintFromRound = 6;
     [Tooltip("From this round every sprinter and thrower sprints (or super sprints).")]
@@ -594,10 +630,24 @@ public class ZombieDirector : MonoBehaviour
     [Tooltip("...and make up this share of the fast zombies by round 25.")]
     [Range(0f, 1f)] public float superSprintShare = 0.3f;
 
-    // Walkers walk. Sprinters and throwers run at first, sprint more and more, and late on some super sprint.
+    // Only once a jog animation exists (a Jog_ action exported from dealer_anim.blend) do walkers jog.
+    static bool HasGaits(ZombieGaitSet.Tier t)
+    {
+        var set = ZombieGaitSet.Get(); if (set == null) return false;
+        foreach (var g in set.gaits) if (g != null && g.clip != null && g.tier == t) return true;
+        return false;
+    }
+
+    // Walkers walk, and from jogFromRound some jog. Sprinters and throwers run at first, sprint more and more, and late on some super sprint.
     ZombieGaitSet.Tier PickTier(CasinoZombie.Kind kind)
     {
-        if (kind == CasinoZombie.Kind.Walker || kind == CasinoZombie.Kind.Boss) return ZombieGaitSet.Tier.Walk;
+        if (kind == CasinoZombie.Kind.Boss) return ZombieGaitSet.Tier.Walk;
+        if (kind == CasinoZombie.Kind.Walker)
+        {
+            if (Round < jogFromRound || !HasGaits(ZombieGaitSet.Tier.Jog)) return ZombieGaitSet.Tier.Walk;
+            float t = Mathf.Clamp01((Round - jogFromRound) / Mathf.Max(1f, walkersUntilRound - 1f - jogFromRound));
+            return Random.value < Mathf.Lerp(jogShareEarly, jogShareLate, t) ? ZombieGaitSet.Tier.Jog : ZombieGaitSet.Tier.Walk;
+        }
         if (Round >= superSprintFromRound)
         {
             float share = superSprintShare * Mathf.Clamp01((Round - superSprintFromRound + 1f) / Mathf.Max(1f, 25f - superSprintFromRound + 1f));

@@ -17,6 +17,8 @@ public class ZombieBarrier : MonoBehaviour, IHoldInteractable
     public Transform zombieSide;
     public Transform playerSide;
     public Transform spawnPoint;
+    [Tooltip("While on, no zombie comes out of this barrier, wherever the player stands. The stage curtain keeps the two stage barriers like this until the slot machine is rebuilt.")]
+    public bool sealedOff;
 
     public enum ElevatorStop { None, Top, Bottom }
     [Tooltip("For the two barriers in the elevator shaft: the floor this one is on. None = an ordinary barrier. Left on None, it is worked out from the object's name (Barrier_ElevatorTop / Barrier_ElevatorBottom).")]

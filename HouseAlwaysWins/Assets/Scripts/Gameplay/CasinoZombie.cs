@@ -27,7 +27,7 @@ public class CasinoZombie : MonoBehaviour
     [Tooltip("How fast it moves, Black Ops 3 style: walk, run, sprint, super sprint (ZombieDirector picks it by round).")]
     public ZombieGaitSet.Tier tier = ZombieGaitSet.Tier.Walk;
     [Tooltip("Speed of each tier as a share of the player's walking speed: walk, run, sprint, super sprint.")]
-    public float[] tierShares = { 0.5f, 0.68f, 0.8f, 1f };
+    public float[] tierShares = { 0.5f, 0.68f, 0.8f, 1f, 0.34f };      // Walk, Run, Sprint, SuperSprint, Jog
     public State state = State.Chasing;
     public ZombieBarrier barrier;
     public Transform target;
@@ -39,7 +39,7 @@ public class CasinoZombie : MonoBehaviour
     [Header("Barrier")]
     public float tearInterval = 1.6f;
     public float climbSeconds = 1.3f;
-    [Tooltip("How long before a board comes off the pulling animation starts (the wrench is 0.45 s into Zombie_Tear).")]
+    [Tooltip("How long before a board comes off the pulling animation starts (the wrench is about 0.45 s into Tear_Dealer_Pull).")]
     public float tearLead = 0.45f;
 
     [Header("Thrower")]
@@ -55,6 +55,13 @@ public class CasinoZombie : MonoBehaviour
     public float[] attackDelays = { 2f, 1f, 0.5f };
     [Tooltip("The swing before the first hit lands.")]
     public float attackWindUp = 0.35f;
+    [Tooltip("Models with the dealer's one-arm attacks: how close (centre to centre) it walks up before it swings. The player only " +
+             "takes damage if the swinging hand actually touches them, so this has to be inside the arm's reach.")]
+    public float swingRange = 1.0f;
+    [Tooltip("Dealer attacks: how near (metres) the swinging hand has to come to the player's body to count as a hit.")]
+    public float handReach = 0.14f;
+    [Tooltip("Dealer attacks: a short random pause after a swing before the next one (seconds, min and max).")]
+    public Vector2 swingRecover = new Vector2(0.15f, 0.55f);
 
     [Header("Boss (Kind.Boss)")]
     [Tooltip("The Pit Boss's walking speed as a share of the player's. Slow, but it doesn't stop.")]
@@ -124,18 +131,121 @@ public class CasinoZombie : MonoBehaviour
     public bool IsAlive => enabled && !removedQuietly;
 
     float TierShare => tierShares != null && (int)tier < tierShares.Length ? tierShares[(int)tier] : 0.5f;
-    float MoveSpeed => PaceDriven ? gait.groundSpeed * metresPerUnit * speedScale * pace
-                                  : playerSpeed * (kind == Kind.Boss ? bossSpeedShare : TierShare) * speedScale;
+    float OwnSpeed
+    {
+        get
+        {
+            if (kind == Kind.Boss) return playerSpeed * bossSpeedShare * speedScale;
+            int i0 = Mathf.Clamp(Mathf.FloorToInt(moveBlend), 0, 2), i1 = Mathf.Min(2, i0 + 1); float f = Mathf.Clamp01(moveBlend - i0);
+            return Mathf.Lerp(SlotSpeed(i0), SlotSpeed(i1), f) * moveSpeedMultiplier;
+        }
+    }
+    [Tooltip("Slowest a zombie moves (m/s) inside its spawn room on the way to the boards. Nobody sees it in there; a very slow walk used to run out of time on the way and jump to the boards.")]
+    public float spawnRoomSpeed = 2.1f;
+    float MoveSpeed => (state == State.ToBarrier && barrier != null ? Mathf.Max(OwnSpeed, spawnRoomSpeed) : OwnSpeed) * approachSlow;
 
     // A hand-made animation sets the zombie's speed itself: it moves exactly as fast as the animation's feet carry it,
     // slowing down, speeding up and pausing with it (the Pit Boss keeps its own steady speed).
     bool PaceDriven => gait != null && gait.handMade && kind != Kind.Boss;
-    float pace = 1f; Animator gaitAnimator;
+    float pace = 1f, cycleTime; Animator gaitAnimator;
 
-    /// Sets the speed tier (call right after Init). Walkers always walk.
+    // ------------------------------------------------------------------ movement states (ZombieMovementAI, Black Ops 1 style)
+    public enum MoveState { Walking, Jogging, Sprinting }
+    [Tooltip("Walking, jogging or sprinting. Set when it spawns (ZombieMovementAI); changes blend over a moment.")]
+    public MoveState moveState = MoveState.Walking;
+    /// The movement value it was given at spawn (round x 8 plus its own roll); -1 under the earlier rules.
+    public float movementValue = -1f;
+    /// True once a distant-walker conversion has sped it up (it is never converted twice).
+    public bool Converted { get; private set; }
+    // per slot (0 walk, 1 jog, 2 sprint): the animation this zombie uses for that state, picked once at spawn
+    readonly ZombieGaitSet.Gait[] slotGait = new ZombieGaitSet.Gait[3];
+    float moveBlend, moveSpeedMultiplier = 1f, lastStateChange = -99f;
+    bool gaitApplied; MoveState stateBeforeLast; bool isLast;
+
+    static ZombieGaitSet.Tier SlotTier(int s, ZombieGaitSet.Tier legacy)
+    {
+        if (s == 0) return ZombieGaitSet.Tier.Walk;
+        if (s == 1) return ZombieGaitSet.Tier.Jog;
+        return legacy == ZombieGaitSet.Tier.Sprint || legacy == ZombieGaitSet.Tier.SuperSprint ? legacy : ZombieGaitSet.Tier.Run;
+    }
+
+    // How fast slot s moves this moment. A hand-made animation moves exactly as its feet do (pace through the cycle);
+    // otherwise the speed set for the state (or, under the earlier rules, the old share of the player's speed).
+    float SlotSpeed(int s)
+    {
+        var g = slotGait[s];
+        if (g != null && g.handMade) return g.groundSpeed * metresPerUnit * g.PaceAt(cycleTime) * speedScale * SlotRate(s);
+        return ConfiguredSpeed(s) * speedScale;
+    }
+    float ConfiguredSpeed(int s)
+    {
+        if (ZombieMovementAI.Active) return ZombieMovementAI.Instance.SpeedOf((MoveState)s);
+        if (s == 0) return playerSpeed * (tierShares != null && tierShares.Length > 0 ? tierShares[0] : 0.5f);
+        if (s == 1) return playerSpeed * (tierShares != null && tierShares.Length > 4 ? tierShares[4] : 0.34f);
+        return playerSpeed * TierShare;
+    }
+    // Playback speed of a hand-made animation: 1 = its own pace; with speedFromAnimation off, scaled to the state's speed.
+    float SlotRate(int s)
+    {
+        var g = slotGait[s]; var ai = ZombieMovementAI.Active ? ZombieMovementAI.Instance : null;
+        if (g == null || !g.handMade || ai == null || ai.speedFromAnimation) return 1f;
+        float natural = g.groundSpeed * metresPerUnit;
+        return natural > 0.01f ? Mathf.Clamp(ConfiguredSpeed(s) / natural, 0.4f, 3f) : 1f;
+    }
+    // The Animator's MoveRate for slot s at movement speed sp.
+    float SlotPlayback(int s, float sp)
+    {
+        var g = slotGait[s];
+        if (g == null) return 1f;
+        if (g.handMade) return speedScale * SlotRate(s) * moveSpeedMultiplier;
+        return sp > 0.2f ? Mathf.Clamp(sp / (g.groundSpeed * metresPerUnit), 0.5f, 2.2f) : 1f;
+    }
+
+    /// Sets the movement state. instant: no blend (at spawn). Returns false if it changed state too recently.
+    public bool SetMoveState(MoveState s, bool instant = false, bool force = false)
+    {
+        var ai = ZombieMovementAI.Instance;
+        if (!instant && !force && ai != null && Time.time - lastStateChange < ai.stateChangeCooldown) return false;
+        moveState = s; lastStateChange = Time.time;
+        if (instant || !gaitApplied) moveBlend = (float)s;
+        gait = slotGait[(int)s] ?? gait;
+        var steps = GetComponent<ZombieFootsteps>();
+        if (steps != null && gait != null) steps.stride = Mathf.Max(0.3f, gait.stepLength * metresPerUnit);
+        return true;
+    }
+
+    /// Distant-walker conversion (ZombieMovementAI): speeds it up once.
+    public bool ConvertToRunner(MoveState to)
+    {
+        if (Converted || kind == Kind.Boss || to <= moveState) return false;
+        if (!SetMoveState(to)) return false;
+        Converted = true; return true;
+    }
+
+    /// The last zombie of the round: walks for a while, then turns aggressive (ZombieMovementAI).
+    public void BeginLastZombie(float calmSpeed)
+    {
+        if (isLast) return;
+        isLast = true; stateBeforeLast = moveState;
+        SetMoveState(MoveState.Walking, false, true); moveSpeedMultiplier = calmSpeed;
+    }
+    public void LastZombieAggressive(float speed)
+    {
+        if (!isLast) return;
+        SetMoveState(MoveState.Sprinting, false, true); moveSpeedMultiplier = speed;
+    }
+    public void EndLastZombie()
+    {
+        if (!isLast) return;
+        isLast = false; moveSpeedMultiplier = 1f;
+        SetMoveState(stateBeforeLast, false, true);
+    }
+    public bool IsLastZombie => isLast;
+
+    /// Sets the speed tier (call right after Init). Walkers walk or jog; the Pit Boss walks.
     public void SetTier(ZombieGaitSet.Tier t)
     {
-        tier = kind == Kind.Walker || kind == Kind.Boss ? ZombieGaitSet.Tier.Walk : t;
+        tier = kind == Kind.Boss || (kind == Kind.Walker && t != ZombieGaitSet.Tier.Jog) ? ZombieGaitSet.Tier.Walk : t;
         if (agent != null && agent.enabled) agent.speed = MoveSpeed;
     }
 
@@ -143,41 +253,60 @@ public class CasinoZombie : MonoBehaviour
     // Each zombie plays one of the 74 generated cycles (ZombieGaitSet) for its tier, arms down or up at random, in place
     // of the model's Walk1 and Run clips, at the rate that keeps its feet planted at its real speed.
     ZombieGaitSet.Gait gait; float metresPerUnit = 0.116f; bool hasMoveRate;
-    static readonly System.Collections.Generic.Dictionary<(RuntimeAnimatorController, AnimationClip), AnimatorOverrideController> overrides =
-        new System.Collections.Generic.Dictionary<(RuntimeAnimatorController, AnimationClip), AnimatorOverrideController>();
+    static readonly System.Collections.Generic.Dictionary<(RuntimeAnimatorController, AnimationClip, AnimationClip, AnimationClip), AnimatorOverrideController> overrides =
+        new System.Collections.Generic.Dictionary<(RuntimeAnimatorController, AnimationClip, AnimationClip, AnimationClip), AnimatorOverrideController>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetGaitCache() { overrides.Clear(); }
 
+    // One animation per movement slot, picked once (the same arm style for all three). The Animator's Walk1 and Run states
+    // play a blend of the three slots (MoveState 0 walk .. 2 sprint), so a change of state is a smooth crossfade.
+    // A slot with no animation of its own uses the model's original walk or run clip.
     void ApplyGait()
     {
         var set = ZombieGaitSet.Get();
         if (set == null || anims == null || anims.Length == 0) return;
-        gait = set.Pick(tier, Random.value < 0.5f);
-        if (gait == null) return;
+        bool armsUp = Random.value < 0.5f;
+        var clips = new AnimationClip[3];
+        for (int s = 0; s < 3; s++)
+        {
+            slotGait[s] = set.Pick(SlotTier(s, tier), armsUp);
+            clips[s] = slotGait[s] != null ? slotGait[s].clip : (s == 0 ? set.fallbackWalk : set.fallbackRun);
+        }
+        if (kind == Kind.Boss) { slotGait[1] = slotGait[2] = slotGait[0]; clips[1] = clips[2] = clips[0]; }
+        gait = slotGait[(int)moveState] ?? slotGait[0];
+        gaitApplied = true;
         foreach (var a in anims)
         {
             if (a == null || a.runtimeAnimatorController == null) continue;
             var baseCtrl = a.runtimeAnimatorController is AnimatorOverrideController o0 ? o0.runtimeAnimatorController : a.runtimeAnimatorController;
-            if (!overrides.TryGetValue((baseCtrl, gait.clip), out var ov) || ov == null)
+            var key = (baseCtrl, clips[0], clips[1], clips[2]);
+            if (!overrides.TryGetValue(key, out var ov) || ov == null)
             {
-                ov = new AnimatorOverrideController(baseCtrl) { name = baseCtrl.name + " (" + gait.name + ")" };
+                ov = new AnimatorOverrideController(baseCtrl) { name = baseCtrl.name + " (" + (gait != null ? gait.name : "own clips") + ")" };
                 var list = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<AnimationClip, AnimationClip>>();
                 ov.GetOverrides(list);
+                AnimationClip current = clips[(int)moveState] != null ? clips[(int)moveState] : clips[0];
                 for (int i = 0; i < list.Count; i++)
-                    if (list[i].Key != null && (list[i].Key.name == "Walk1" || list[i].Key.name == "Run"))
-                        list[i] = new System.Collections.Generic.KeyValuePair<AnimationClip, AnimationClip>(list[i].Key, gait.clip);
+                {
+                    var k = list[i].Key; if (k == null) continue;
+                    AnimationClip to = null;
+                    if (k.name == "MoveSlot_Walk") to = clips[0]; else if (k.name == "MoveSlot_Jog") to = clips[1]; else if (k.name == "MoveSlot_Sprint") to = clips[2];
+                    else if (k.name == "Walk1" || k.name == "Run") to = current;           // a controller without the slots (older setup)
+                    if (to != null) list[i] = new System.Collections.Generic.KeyValuePair<AnimationClip, AnimationClip>(k, to);
+                }
                 ov.ApplyOverrides(list);
-                overrides[(baseCtrl, gait.clip)] = ov;
+                overrides[key] = ov;
             }
             a.runtimeAnimatorController = ov;
             foreach (var p in a.parameters) if (p.name == "MoveRate") hasMoveRate = true;
             if (a.transform.Find("Main_Joint") != null) { metresPerUnit = Mathf.Max(0.001f, a.transform.lossyScale.y); gaitAnimator = a; }
         }
         animParams = null;
+        moveBlend = (float)moveState;
         var steps = GetComponent<ZombieFootsteps>();
-        if (steps != null) steps.stride = Mathf.Max(0.3f, gait.stepLength * metresPerUnit);
-        if (PaceDriven && agent != null) agent.acceleration = 30f;          // keeps up with the animation's surges and stops
+        if (steps != null && gait != null) steps.stride = Mathf.Max(0.3f, gait.stepLength * metresPerUnit);
+        if (agent != null) agent.acceleration = 30f;          // keeps up with the animations' surges and stops
     }
 
     /// The cycle this zombie walks or runs with (null: the model's own clips).
@@ -242,6 +371,7 @@ public class CasinoZombie : MonoBehaviour
         if (barrier != null) { barrier.Leave(this); barrier = null; }
         if (ZombieDirector.Instance != null) ZombieDirector.Instance.NotifyGone(this);   // points and round count now
         removedQuietly = true;                                                         // so OnDestroy doesn't pay twice
+        ClearAnimRequests();                                                           // nothing queued may pull it out of the death
         AnimTrigger("Die");
         GameSfx.PlayAnyAt("ZombieDeath", transform.position + Vector3.up, 0.9f);
         var eyes = GetComponentInChildren<ZombieEyes>();                                  // the eyes go out
@@ -251,6 +381,27 @@ public class CasinoZombie : MonoBehaviour
         enabled = false;
         Destroy(gameObject, deathSeconds);
         return true;
+    }
+
+    // (2026-12-13) A thrower re-triggers its throw while the looping throw is still playing, so a "Throw" request sat
+    // queued; after the death started, the Animator's Any State took it and went back to the throw until the body was
+    // removed. Same risk for a zombie killed while climbing (the Climbing bool). Before the death, drop every queued
+    // trigger and set the bools that Any State listens to back to false.
+    void ClearAnimRequests()
+    {
+        braking = false; moveSwing = false; approachSlow = 1f;
+        if (anims == null) return;
+        foreach (var a in anims)
+        {
+            if (a == null || a.runtimeAnimatorController == null) continue;
+            int up = a.GetLayerIndex("UpperAttack"); if (up > 0) a.SetLayerWeight(up, 0f);     // no swing over the death
+            foreach (var p in a.parameters)
+            {
+                if (p.type == AnimatorControllerParameterType.Trigger) a.ResetTrigger(p.nameHash);
+                else if (p.type == AnimatorControllerParameterType.Bool) a.SetBool(p.nameHash, false);
+                else if (p.type == AnimatorControllerParameterType.Float && p.name == "Speed") a.SetFloat(p.nameHash, 0f);
+            }
+        }
     }
 
     void OnDestroy()
@@ -279,19 +430,23 @@ public class CasinoZombie : MonoBehaviour
             nextStep = Time.time + 0.85f;                 // a heavy footfall you can hear coming
             BossAudio.PlayStep(Feet);
         }
-        bool paced = PaceDriven;
-        if (paced)
+        // blend towards the movement state (ZombieMovementAI.transitionSeconds)
+        float target = (float)moveState;
+        if (moveBlend != target)
         {
-            // where the walk cycle is now sets how fast the body moves at this moment
-            pace = 1f;
-            if (gaitAnimator != null)
-            {
-                var clips = gaitAnimator.GetCurrentAnimatorClipInfo(0);
-                if (clips.Length > 0 && clips[0].clip == gait.clip)
-                    pace = Mathf.Max(0.02f, gait.PaceAt(gaitAnimator.GetCurrentAnimatorStateInfo(0).normalizedTime));
-            }
-            if (agent.enabled && !agent.isStopped) agent.speed = MoveSpeed;
+            float secs = ZombieMovementAI.Instance != null ? Mathf.Max(0.05f, ZombieMovementAI.Instance.transitionSeconds) : 0.6f;
+            moveBlend = Mathf.MoveTowards(moveBlend, target, Time.deltaTime / secs);      // one state further per transitionSeconds
         }
+        bool paced = PaceDriven;
+        // where the cycle is now sets how fast the body moves at this moment (the blend's slots run in step)
+        prevCycleTime = cycleTime; cycleTime = 0f;
+        if (gaitAnimator != null)
+        {
+            var st = gaitAnimator.GetCurrentAnimatorStateInfo(0);
+            if (st.IsName("Walk1") || st.IsName("Run")) cycleTime = st.normalizedTime;
+        }
+        pace = paced && gait != null ? Mathf.Max(0.02f, gait.PaceAt(cycleTime)) : 1f;
+        if (agent.enabled && !agent.isStopped) agent.speed = MoveSpeed;
         // a paced zombie that is on its way keeps walking through its pauses (the Animator would drop to Idle at 0 speed)
         bool onTheWay = agent.enabled && !agent.isStopped && !agent.pathPending && agent.hasPath && agent.remainingDistance > agent.stoppingDistance + 0.1f;
         if (anim != null)
@@ -301,9 +456,14 @@ public class CasinoZombie : MonoBehaviour
                 float sp = agent.enabled ? agent.velocity.magnitude : freeSpeed;
                 if (paced && onTheWay) sp = Mathf.Max(sp, 0.3f);
                 a.SetFloat("Speed", sp);
-                if (hasMoveRate && gait != null)
-                    a.SetFloat("MoveRate", paced ? speedScale
-                                         : sp > 0.2f ? Mathf.Clamp(sp / (gait.groundSpeed * metresPerUnit), 0.5f, 2.2f) : 1f);
+                if (hasMoveRate)
+                {
+                    int i0 = Mathf.Clamp(Mathf.FloorToInt(moveBlend), 0, 2), i1 = Mathf.Min(2, i0 + 1);
+                    a.SetFloat("MoveRate", Mathf.Lerp(SlotPlayback(i0, sp), SlotPlayback(i1, sp), Mathf.Clamp01(moveBlend - i0)));
+                }
+                a.SetFloat("MoveState", moveBlend);
+                int up = a.GetLayerIndex("UpperAttack");                   // the upper-body swing layer is only on while it swings on the move
+                if (up > 0) { float w0 = a.GetLayerWeight(up), w1 = moveSwing && swinging ? 1f : 0f; a.SetLayerWeight(up, Mathf.MoveTowards(w0, w1, Time.deltaTime * (w1 > w0 ? 10f : 4f))); }
                 a.SetBool("Tearing", state == State.Tearing);
                 a.SetBool("Climbing", state == State.Climbing || state == State.Hopping);
             }
@@ -468,11 +628,16 @@ public class CasinoZombie : MonoBehaviour
             }
         }
 
+        if (TickBrake()) return;                                   // braking into a swing (joggers and runners)
+        if (TickSwing()) return;                                   // mid-swing: finish it, the hand decides if it hits
+
         // close enough to hit
         Vector3 d = target.position - transform.position;
         float climb = target.position.y - (transform.position.y - groundOffset);       // the player's feet against this zombie's feet
         d.y = 0f;
-        bool inReach = d.magnitude <= attackRange && Mathf.Abs(climb) < 1.5f && CanSee(target);     // not through a wall
+        bool contact = HasContactAttacks;
+        if (contact && TryApproachSwing(d.magnitude, climb)) return;      // joggers and runners: brake into the swing, or swing on the move
+        bool inReach = d.magnitude <= (contact ? swingRange : attackRange) && Mathf.Abs(climb) < 1.5f && CanSee(target);     // not through a wall
         if (inReach)
         {
             Stop(); Face(target.position); engaged = true;
@@ -481,9 +646,13 @@ public class CasinoZombie : MonoBehaviour
             var player = PlayerHealth.Instance;
             if (Time.time >= nextAttack && player != null && player.CanBeHit)
             {
-                player.TakeDamage(attackDamage);
-                AnimTrigger("Attack");
-                nextAttack = Time.time + attackDelay;
+                if (contact) { PickAttack(); AnimTrigger("Attack"); StartSwing(); }          // damage comes from the hand (TickSwing)
+                else
+                {
+                    player.TakeDamage(attackDamage);
+                    AnimTrigger("Attack");
+                    nextAttack = Time.time + attackDelay;
+                }
             }
             return;
         }
@@ -633,6 +802,266 @@ public class CasinoZombie : MonoBehaviour
         foreach (var a in anims) if (a != null) a.SetTrigger(trigger);
     }
     System.Collections.Generic.HashSet<string> animParams;
+
+    // ------------------------------------------------------------------ contact attacks (dealer, 2026-12-13)
+    // The zombie swings when it is within swingRange. While the swing plays it stands and faces the player, and every frame
+    // the swinging hand (left for a clip ending in _L, otherwise right) is tested against the player's body. Damage happens
+    // once, at the moment the hand touches; a swing that touches nothing does nothing. The next swing follows the end of this
+    // one after a short random pause, not a fixed timer.
+    Animator attackAnimator; bool attackLooked; Transform handL, handR; CharacterController playerBody;
+    bool swinging, swingHit, hadHand; float swingStart; Transform swingHand; Vector3 lastHand;
+
+    bool HasContactAttacks
+    {
+        get
+        {
+            if (!attackLooked)
+            {
+                attackLooked = true;
+                if (anims != null)
+                    foreach (var a in anims)
+                    {
+                        if (a == null || a.runtimeAnimatorController == null) continue;
+                        foreach (var p in a.parameters) if (p.name == "AttackIndex" && a.HasState(0, Animator.StringToHash("Attack_Dealer_0"))) attackAnimator = a;
+                    }
+                foreach (var t in GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "L_Middle3") handL = t; else if (t.name == "R_MiddleFinger3") handR = t;
+                    else if (t.name == "L_Fingers" && handL == null) handL = t; else if (t.name == "R_Fingers" && handR == null) handR = t;
+                }
+            }
+            return attackAnimator != null && handL != null && handR != null && kind != Kind.Boss;
+        }
+    }
+
+    void StartSwing() { swinging = true; swingHit = false; swingStart = Time.time; swingHand = null; hadHand = false; var v = GetComponent<ZombieVoice>(); if (v != null) v.Shout(); }
+
+    bool InAttackState(out float t, out string clip)
+    {
+        t = 0f; clip = null;
+        var s = attackAnimator.GetCurrentAnimatorStateInfo(0); bool cur = false;
+        for (int i = 0; i < 8 && !cur; i++) cur = s.IsName("Attack_Dealer_" + i);
+        if (cur) { t = s.normalizedTime; var ci = attackAnimator.GetCurrentAnimatorClipInfo(0); if (ci.Length > 0) clip = ci[0].clip.name; return true; }
+        if (attackAnimator.IsInTransition(0))
+        {
+            var n = attackAnimator.GetNextAnimatorStateInfo(0);
+            for (int i = 0; i < 8; i++) if (n.IsName("Attack_Dealer_" + i)) { t = n.normalizedTime; var ci = attackAnimator.GetNextAnimatorClipInfo(0); if (ci.Length > 0) clip = ci[0].clip.name; return true; }
+        }
+        // a swing on the move plays on the upper-body layer while the legs keep going
+        int L = UpperLayer;
+        if (L > 0)
+        {
+            var u = attackAnimator.GetCurrentAnimatorStateInfo(L);
+            for (int i = 0; i < 8; i++) if (u.IsName("MoveAttack_Dealer_" + i)) { t = u.normalizedTime; var ci = attackAnimator.GetCurrentAnimatorClipInfo(L); if (ci.Length > 0) clip = ci[0].clip.name; return true; }
+            if (attackAnimator.IsInTransition(L))
+            {
+                var n = attackAnimator.GetNextAnimatorStateInfo(L);
+                for (int i = 0; i < 8; i++) if (n.IsName("MoveAttack_Dealer_" + i)) { t = n.normalizedTime; var ci = attackAnimator.GetNextAnimatorClipInfo(L); if (ci.Length > 0) clip = ci[0].clip.name; return true; }
+            }
+        }
+        return false;
+    }
+
+    // True while a swing is playing (the zombie stays put).
+    bool TickSwing()
+    {
+        if (!swinging) return false;
+        bool playing = InAttackState(out float t, out string clip);
+        if (!playing && Time.time - swingStart > 0.3f || Time.time - swingStart > 2.5f)
+        {
+            swinging = false; nextAttack = Time.time + Random.Range(swingRecover.x, swingRecover.y);
+            moveSwing = false; approachSlow = 1f;
+            return false;
+        }
+        if (moveSwing)
+        {
+            // swinging on the move: keep closing in, slowing down, and stop once the hand has landed (or it is right there)
+            Vector3 to = target != null ? target.position - transform.position : Vector3.zero; to.y = 0f;
+            if (!swingHit && target != null && to.magnitude > moveSwingStopDistance)
+            {
+                approachSlow = Mathf.Clamp01(1f - (Time.time - swingStart) / moveSwingSlowSeconds) * 0.85f + 0.15f;
+                MoveTo(target.position);
+            }
+            else { approachSlow = 1f; Stop(); }
+        }
+        else Stop();
+        if (target != null) Face(target.position);
+        if (playing && swingHand == null && clip != null) swingHand = clip.EndsWith("_L") ? handL : handR;
+        // the hand's path since the last frame is tested, not just where it is now: a fast swing can pass through the body between frames
+        bool touch = false;
+        if (playing && swingHand != null)
+        {
+            Vector3 h = swingHand.position;
+            if (!swingHit && t > 0.15f && t < 0.8f)
+            {
+                Vector3 from = hadHand ? lastHand : h;
+                for (int i = 0; i <= 4 && !touch; i++) touch = TouchesPlayer(Vector3.Lerp(from, h, i / 4f));
+            }
+            lastHand = h; hadHand = true;
+        }
+        if (!swingHit && touch)
+        {
+            swingHit = true;
+            var player = PlayerHealth.Instance;
+            if (player != null && player.CanBeHit) player.TakeDamage(attackDamage);
+        }
+        return true;
+    }
+
+    // ------------------------------------------------------------------ attack transitions (joggers and runners, 2026-12-14)
+    // A jogging or sprinting dealer doesn't stop dead in front of the player any more. On each approach it picks, at random:
+    //   brake: at a footfall it plays Brake_<Jog|Run>_Dealer_<L|R> (two braking steps into the attack stance) while it slides
+    //          to a stop at a steadily falling speed, then swings as usual;
+    //   swing on the move: the swing plays on the upper body (Animator layer "UpperAttack") while the legs keep jogging or
+    //          running; it keeps closing in, slowing, and stops once the hand has landed.
+    // Walkers and the Pit Boss still walk up and swing from a stand.
+    [Header("Attack transitions (joggers and runners)")]
+    [Range(0f, 1f)] [Tooltip("Share of approaches that swing on the move; the rest brake first.")]
+    public float swingOnTheMoveShare = 0.5f;
+    [Tooltip("The brake clips' speed at their first frame, in rig units per second: x jog, y run (from dealer_anim.blend).")]
+    public Vector2 brakeClipSpeed = new Vector2(14.65f, 25.71f);
+    [Tooltip("Where a brake should end, as a share of swingRange from the player.")]
+    public float brakeEndShare = 0.8f;
+    [Tooltip("Swing on the move: about how long from the start of the swing until the hand reaches the player (s).")]
+    public float moveSwingReachTime = 0.4f;
+    [Tooltip("Swing on the move: it slows to a crawl over this many seconds.")]
+    public float moveSwingSlowSeconds = 0.7f;
+    [Tooltip("Swing on the move: it stops this close to the player (centre to centre, m).")]
+    public float moveSwingStopDistance = 0.7f;
+
+    float approachSlow = 1f, prevCycleTime, brakeStart, brakeDur, brakeV;
+    bool braking, moveSwing; int approachPlan = -1, upperLayer = -2;
+    static readonly float[] FootLand = { 5f / 19f, 15f / 19f };      // where the left and right foot land in every jog and run
+
+    int UpperLayer
+    {
+        get
+        {
+            if (upperLayer == -2) upperLayer = attackAnimator != null ? attackAnimator.GetLayerIndex("UpperAttack") : -1;
+            return upperLayer;
+        }
+    }
+
+    // the brake clip's length (s) for this slot and lead foot; 0 if the model has none
+    float BrakeClipSeconds(int idx)
+    {
+        if (attackAnimator == null || attackAnimator.runtimeAnimatorController == null) return 0f;
+        string want = "Brake_" + (idx >= 2 ? "Run" : "Jog") + "_Dealer_" + ((idx & 1) == 1 ? "R" : "L");
+        foreach (var c in attackAnimator.runtimeAnimatorController.animationClips) if (c != null && c.name == want) return c.length;
+        return 0f;
+    }
+
+    static bool Crossed(float a, float b, float at)
+    {
+        if (b >= a) return a < at && b >= at;
+        return a < at || b >= at;                                   // wrapped round the end of the cycle
+    }
+
+    void SetAnim(string param, float f, int i, bool isInt)
+    {
+        if (anims == null) return;
+        foreach (var a in anims)
+        {
+            if (a == null || a.runtimeAnimatorController == null) continue;
+            foreach (var p in a.parameters)
+                if (p.name == param) { if (isInt) a.SetInteger(param, i); else a.SetFloat(param, f); }
+        }
+    }
+
+    bool TryApproachSwing(float dist, float climb)
+    {
+        if (swinging || braking) return false;
+        int slot = (int)moveState;
+        var g = slot >= 1 ? slotGait[slot] : null;
+        if (g == null || !g.handMade || Mathf.Abs(moveBlend - slot) > 0.01f || target == null) { approachPlan = -1; return false; }
+        float v = agent.enabled ? agent.velocity.magnitude : 0f;
+        int idxBase = slot == 2 ? 2 : 0;
+        float clipLen = BrakeClipSeconds(idxBase + 1);
+        float clipV = (slot == 2 ? brakeClipSpeed.y : brakeClipSpeed.x) * metresPerUnit;
+        float brakeDist = clipV * clipLen * 0.5f;                      // the clip played at the matching rate always covers this
+        float end = swingRange * brakeEndShare;
+        if (dist > end + brakeDist + v * 0.8f + 0.5f) { approachPlan = -1; return false; }
+        var player = PlayerHealth.Instance;
+        if (v < 0.6f || Time.time < nextAttack || player == null || !player.CanBeHit || Mathf.Abs(climb) >= 1.5f || !CanSee(target)) return false;
+        if (approachPlan < 0) approachPlan = (clipLen <= 0f || Random.value < swingOnTheMoveShare) ? 1 : 0;
+        if (approachPlan == 1)
+        {
+            if (dist > swingRange + v * moveSwingReachTime || UpperLayer <= 0) return false;
+            PickAttack(); AnimTrigger("MoveAttack"); StartSwing(); moveSwing = true; approachPlan = -1; engaged = true;
+            return false;                                              // carries on moving this frame; TickSwing takes over next frame
+        }
+        // brake: start on a footfall, so the clip's first frame matches the legs; the one that brings it to rest nearest `end`
+        float half = g.clip != null ? 0.5f * g.clip.length / Mathf.Max(0.3f, SlotPlayback(slot, v)) : 0.3f;
+        bool lFoot = Crossed(prevCycleTime, Mathf.Repeat(cycleTime, 1f), FootLand[0]);
+        bool rFoot = Crossed(prevCycleTime, Mathf.Repeat(cycleTime, 1f), FootLand[1]);
+        float over = dist - end - brakeDist;                           // how far past the ideal start it is
+        bool late = over < -0.25f * brakeDist;                         // missed it: brake now on whichever foot is down
+        if (!late && (!(lFoot || rFoot) || over > v * half * 0.5f)) return false;
+        bool right = rFoot || (!lFoot && Mathf.Repeat(cycleTime - FootLand[1], 1f) < Mathf.Repeat(cycleTime - FootLand[0], 1f));
+        int idx = idxBase + (right ? 1 : 0);
+        float rate = Mathf.Clamp(v / Mathf.Max(0.1f, clipV), 0.7f, 1.4f);
+        SetAnim("BrakeIndex", 0f, idx, true); SetAnim("BrakeRate", rate, 0, false); AnimTrigger("Brake");
+        braking = true; brakeStart = Time.time; brakeDur = BrakeClipSeconds(idx) / rate; approachPlan = -1; engaged = true;
+        // slide so it comes to rest at `end` (it covers brakeV x brakeDur / 2); within 30% of its own speed so the feet barely slip
+        brakeV = Mathf.Clamp(2f * (dist - end) / Mathf.Max(0.1f, brakeDur), 0.7f * v, 1.3f * v);
+        Stop();
+        return true;
+    }
+
+    bool TickBrake()
+    {
+        if (!braking) return false;
+        engaged = true;
+        float tn = (Time.time - brakeStart) / Mathf.Max(0.05f, brakeDur);
+        Vector3 to = target != null ? target.position - transform.position : Vector3.zero; to.y = 0f;
+        if (target != null) Face(target.position);
+        float sp = brakeV * Mathf.Clamp01(1f - tn);
+        if (to.magnitude > 0.55f && sp > 0f)
+        {
+            Vector3 step = to.normalized * sp * Time.deltaTime;          // straight at the player, even if it isn't quite facing them yet
+            if (agent.enabled && agent.isOnNavMesh) agent.Move(step); else transform.position += step;
+        }
+        if (tn < 1f) return true;
+        braking = false;
+        var player = PlayerHealth.Instance;
+        if (target != null && player != null && player.CanBeHit && to.magnitude <= swingRange * 1.25f && CanSee(target)) { PickAttack(); AnimTrigger("Attack"); StartSwing(); }
+        else nextAttack = Time.time + 0.2f;                            // it fell short or lost the player: back to chasing
+        return true;
+    }
+
+    bool TouchesPlayer(Vector3 hand)
+    {
+        var player = PlayerHealth.Instance; if (player == null) return false;
+        if (playerBody == null) playerBody = player.GetComponent<CharacterController>();
+        float r = 0.4f; Vector3 a, b;
+        if (playerBody != null)
+        {
+            r = playerBody.radius; var c = player.transform.TransformPoint(playerBody.center); float half = Mathf.Max(0f, playerBody.height * 0.5f - r);
+            a = c - Vector3.up * half; b = c + Vector3.up * half;
+        }
+        else { a = player.transform.position + Vector3.up * 0.4f; b = player.transform.position + Vector3.up * 1.4f; }
+        Vector3 ab = b - a; float k = Mathf.Clamp01(Vector3.Dot(hand - a, ab) / Mathf.Max(1e-5f, ab.sqrMagnitude));
+        return (hand - (a + ab * k)).magnitude <= r + handReach;
+    }
+
+    // A different one-arm attack each time (the Animator's AttackIndex picks Attack_Dealer_0, _1 or _2), never the same twice in a row.
+    int lastAttack = -1;
+    void PickAttack()
+    {
+        if (anims == null) return;
+        foreach (var a in anims)
+        {
+            if (a == null || a.runtimeAnimatorController == null) continue;
+            int count = 0; bool has = false;
+            foreach (var p in a.parameters) if (p.name == "AttackIndex") has = true;
+            if (!has) continue;
+            for (int i = 0; i < 8; i++) if (a.HasState(0, Animator.StringToHash("Attack_Dealer_" + i))) count = i + 1;
+            if (count == 0) continue;
+            int pick = Random.Range(0, count);
+            if (count > 1 && pick == lastAttack) pick = (pick + 1 + Random.Range(0, count - 1)) % count;
+            lastAttack = pick; a.SetInteger("AttackIndex", pick);
+        }
+    }
 
     bool CanSee(Transform t)
     {
